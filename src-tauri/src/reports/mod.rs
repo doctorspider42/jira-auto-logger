@@ -124,7 +124,8 @@ impl ReportService {
         let file_path = available_file_path(&directory, &base)?;
         let footer_left = if request.show_generated_at { Local::now().format("%Y-%m-%d %H:%M").to_string() } else { String::new() };
         let rendered = html::render(&entries, &request, &range, &config, &footer_left);
-        pdf::print(app, &rendered, &file_path, request.orientation == "landscape").await?;
+        let footer = pdf::Footer { left: footer_left, page_numbers: request.show_page_numbers };
+        pdf::print(app, &rendered, &file_path, request.orientation == "landscape", &footer).await?;
 
         Ok(ReportResult {
             file_path: file_path.display().to_string(),
