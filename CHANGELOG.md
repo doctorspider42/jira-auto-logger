@@ -10,6 +10,13 @@ workflow picks the section whose version matches the one being published; a
 push with no matching section falls back to GitHub's auto-generated notes.
 Write for users, not for the commit log — see the `release` skill.
 
+## 1.0.11 — 2026-11-30
+
+- **PDF reports work on macOS.** Generating a report on a Mac used to stop
+  with "An unexpected error occurred". It now saves the PDF just like on
+  Windows - same layout, page size and orientation, including the footer with
+  the generation time and page numbers.
+
 ## 1.0.10 — 2026-11-27
 
 - **Regenerating an entry can fix its issue too.** When the comment you give
