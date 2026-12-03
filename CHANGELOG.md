@@ -10,6 +10,15 @@ workflow picks the section whose version matches the one being published; a
 push with no matching section falls back to GitHub's auto-generated notes.
 Write for users, not for the commit log — see the `release` skill.
 
+## 1.0.12 — 2026-12-03
+
+- **No more CPU drain while the app sits in the tray.** On Windows, themes
+  with animated backgrounds (Clair Obscur's petals, Y2K, PS1 and others) kept
+  drawing at full speed behind a hidden or minimized window, using up to
+  several CPU cores and slowing down video calls and games. The app now
+  stops drawing as soon as its window is hidden, minimized or started in the
+  tray, and picks up where it left off when you open it again.
+
 ## 1.0.11 — 2026-11-30
 
 - **PDF reports work on macOS.** Generating a report on a Mac used to stop

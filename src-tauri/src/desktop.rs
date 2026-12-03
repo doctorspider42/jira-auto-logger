@@ -26,11 +26,39 @@ fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window("main")
 }
 
+/// Tells WebView2 whether its page is on screen. Hiding or minimizing the native
+/// window does not: the controller stays visible, so Chromium keeps producing
+/// frames for the theme animations (Clair Obscur's petals and the like) behind a
+/// window nobody can see - cores of GPU-process CPU while the app sits in the
+/// tray. Marked invisible, the page goes `document.hidden` and stops rendering,
+/// animation frames and timers included, until it is shown again.
+#[cfg(windows)]
+pub fn set_page_visible(window: &WebviewWindow, visible: bool) {
+    let _ = window.with_webview(move |webview| unsafe {
+        let _ = webview.controller().SetIsVisible(visible);
+    });
+}
+
+#[cfg(not(windows))]
+pub fn set_page_visible(_window: &WebviewWindow, _visible: bool) {}
+
+fn reveal(window: &WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    set_page_visible(window, true);
+    let _ = window.set_focus();
+}
+
+fn hide_to_tray(app: &AppHandle) {
+    if let Some(window) = main_window(app) {
+        let _ = window.hide();
+        set_page_visible(&window, false);
+    }
+}
+
 pub fn show_main_window(app: &AppHandle) {
     if let Some(window) = main_window(app) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
+        reveal(&window);
     }
     // Opening the app is exactly the moment a notify-only reminder waits for.
     app.state::<Arc<AutoLogger>>().flush_pending_prompt(app);
@@ -46,9 +74,7 @@ pub fn is_main_window_visible(app: &AppHandle) -> bool {
 pub fn request_auto_logger_prompt(app: &AppHandle, prompt: AutoLoggerPrompt, focus: bool) {
     if focus || !is_main_window_visible(app) {
         if let Some(window) = main_window(app) {
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
+            reveal(&window);
         }
     }
     app.state::<Arc<AutoLogger>>().send_to_renderer(app, prompt);
@@ -69,14 +95,18 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         WindowEvent::CloseRequested { api, .. } => {
             if minimize_to_tray && !app.state::<Desktop>().quitting.load(Ordering::SeqCst) {
                 api.prevent_close();
-                let _ = window.hide();
+                hide_to_tray(app);
             } else {
                 app.exit(0);
             }
         }
         WindowEvent::Resized(_) => {
-            if minimize_to_tray && window.is_minimized().unwrap_or(false) {
-                let _ = window.hide();
+            let minimized = window.is_minimized().unwrap_or(false);
+            if minimize_to_tray && minimized {
+                hide_to_tray(app);
+            } else if let Some(webview) = main_window(app) {
+                // A plain minimize hides the page as well; restoring brings it back.
+                set_page_visible(&webview, !minimized && window.is_visible().unwrap_or(false));
             }
         }
         _ => {}

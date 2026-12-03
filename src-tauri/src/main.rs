@@ -88,7 +88,9 @@ fn main() {
             app.manage(Backdrop(desktop::apply_backdrop(&window)));
             let settings = config.get();
             desktop::apply_desktop_config(&handle, &settings);
-            if !desktop::start_hidden(&settings) {
+            if desktop::start_hidden(&settings) {
+                desktop::set_page_visible(&window, false);
+            } else {
                 let _ = window.show();
             }
             updates.start(handle.clone());
