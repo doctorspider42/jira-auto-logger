@@ -6,6 +6,7 @@ use crate::auto_logger::AutoLogger;
 use crate::commands::AppState;
 use crate::domain::{AppConfig, AutoLoggerPrompt};
 use crate::logger;
+use crate::paths;
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -163,8 +164,11 @@ fn configure_tray(app: &AppHandle, config: &AppConfig) {
 
 fn configure_launch_at_login(app: &AppHandle, enabled: bool) {
     // Only installed builds register themselves; a dev run would point the
-    // login item at a throwaway debug binary.
-    if cfg!(debug_assertions) {
+    // login item at a throwaway debug binary. Mock runs (screenshots, manual
+    // tests of a release exe) must not touch it either: the plugin names the
+    // entry after `productName`, so disabling it here would delete the
+    // installed app's real login item.
+    if cfg!(debug_assertions) || paths::is_mock_mode() {
         return;
     }
     use tauri_plugin_autostart::ManagerExt;

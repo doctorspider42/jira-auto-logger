@@ -31,6 +31,7 @@ fake commits and a fake LLM with a realistic delay. Implementation lives in
 
 Two rules that keep mock mode healthy:
 - Mock mode never reads or writes the real `config.json` (`ConfigService` short-circuits), and never sends telemetry, so it is always safe to run.
+- Mock mode never touches the launch-at-login item (`configure_launch_at_login` returns early), so running a release exe with `--mock` cannot add or delete the installed app's autostart entry.
 - When you add a field to `AppConfig`, update `mock_config()` in `src-tauri/src/mock/data.rs` too.
 
 Data is seeded (mulberry32, same sequence as the old TypeScript fixtures), so
