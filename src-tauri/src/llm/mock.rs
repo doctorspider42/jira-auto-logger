@@ -23,6 +23,9 @@ fn respond(prompt: &str) -> String {
     if prompt.contains("ONLY a JSON object") {
         return regenerate(prompt);
     }
+    if prompt.contains("You plan a software developer's worklog day") {
+        return plan_brief(prompt);
+    }
     if !prompt.contains("JSON array") {
         return "Adjusted the implementation according to review feedback and extended the tests.".into();
     }
@@ -97,6 +100,51 @@ fn respond(prompt: &str) -> String {
         }
     }
     Value::Array(entries).to_string()
+}
+
+/// Brief plan: the projects whose name (or first word of it) the brief
+/// mentions, else the ones on the current proposal, else the first; each
+/// date's remaining hours split evenly, the brief itself as every note.
+fn plan_brief(prompt: &str) -> String {
+    let Some(input) = prompt
+        .lines()
+        .map(str::trim)
+        .find(|l| l.starts_with('{') && l.contains("\"brief\""))
+        .and_then(|l| serde_json::from_str::<Value>(l).ok())
+    else {
+        return "[]".into();
+    };
+    let brief = input["brief"].as_str().unwrap_or_default().to_lowercase();
+    let projects = input["projects"].as_array().cloned().unwrap_or_default();
+    let named = |p: &&Value| {
+        let name = p["name"].as_str().unwrap_or_default().to_lowercase();
+        !name.is_empty() && (brief.contains(&name) || name.split_whitespace().next().is_some_and(|w| w.len() > 2 && brief.contains(w)))
+    };
+    let mut chosen: Vec<&Value> = projects.iter().filter(named).collect();
+    if chosen.is_empty() {
+        chosen = projects.iter().filter(|p| p["selected"].as_bool().unwrap_or(false)).collect();
+    }
+    if chosen.is_empty() {
+        chosen = projects.iter().take(1).collect();
+    }
+    let per_day = input["workingHoursPerDay"].as_f64().unwrap_or(8.0);
+    let rows: Vec<Value> = chosen
+        .iter()
+        .map(|p| {
+            let hours: Map<String, Value> = input["dates"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(|d| {
+                    let remaining = input["remainingHours"][d].as_f64().unwrap_or(per_day);
+                    (d.to_string(), json!((remaining / chosen.len() as f64 * 4.0).floor() / 4.0))
+                })
+                .collect();
+            json!({ "projectId": p["id"], "hours": hours, "note": input["brief"] })
+        })
+        .collect();
+    Value::Array(rows).to_string()
 }
 
 /// Regenerate answer: moves the entry to an issue key named in the change

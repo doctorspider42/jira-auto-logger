@@ -488,6 +488,26 @@ export interface SuggestionRequest {
   selections: ProjectSelection[]
 }
 
+/**
+ * Auto mode's free-text brief for the whole day, independent of projects
+ * ("daily in X, fill the rest"): one LLM pass turns it into a project
+ * selection - which projects, hours per date and a note for each.
+ */
+export interface BriefPlanRequest {
+  dates: string[]
+  brief: string
+  /** The selection on screen: the scan's proposal plus the user's edits. */
+  selections: ProjectSelection[]
+  /** The activity scan, when it finished: budgets and evidence per project. */
+  scan?: ActivityScanResult
+}
+
+export interface BriefPlanResult {
+  /** The new selection, replacing the one on screen. */
+  selections: ProjectSelection[]
+  model?: string
+}
+
 /** Suggestions generated for one target (Jira project) of one configured project. */
 export interface ProjectSuggestions {
   projectId: string

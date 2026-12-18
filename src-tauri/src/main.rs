@@ -127,6 +127,7 @@ fn main() {
             commands::llm_generate_suggestions,
             commands::activity_scan,
             commands::llm_preview_prompt,
+            commands::llm_plan_brief,
             commands::llm_regenerate_description,
             commands::llm_start_claude_login,
             commands::reports_generate,

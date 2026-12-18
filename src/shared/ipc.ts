@@ -4,6 +4,8 @@ import type {
   AppConfig,
   AutoLoggerPrompt,
   AutoLoggerRunResult,
+  BriefPlanRequest,
+  BriefPlanResult,
   CommitInfo,
   CreateIssueRequest,
   JiraIssue,
@@ -84,6 +86,8 @@ export interface IpcApi {
     generateSuggestions(request: SuggestionRequest): Promise<Result<ProjectSuggestions[]>>
     /** Debug: the exact prompts that would be sent, with input-token estimates. */
     previewPrompt(request: SuggestionRequest): Promise<Result<PromptPreview[]>>
+    /** Auto mode: turns the day's free-text brief into a project selection. */
+    planBrief(request: BriefPlanRequest): Promise<Result<BriefPlanResult>>
     regenerateDescription(request: RegenerateDescriptionRequest): Promise<Result<RegenerateDescriptionResult>>
     /** Attempts to start the Claude CLI login flow in a system terminal. */
     startClaudeLogin(): Promise<Result<void>>
@@ -144,6 +148,7 @@ export const IPC_CHANNELS = {
   activityScan: 'activity:scan',
   llmGenerateSuggestions: 'llm:generateSuggestions',
   llmPreviewPrompt: 'llm:previewPrompt',
+  llmPlanBrief: 'llm:planBrief',
   llmRegenerateDescription: 'llm:regenerateDescription',
   llmStartClaudeLogin: 'llm:startClaudeLogin',
   reportsGenerate: 'reports:generate',

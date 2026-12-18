@@ -35,6 +35,10 @@ export interface WizardDraft {
   groups: ProjectSuggestions[]
   commitsByProject: Record<string, CommitInfo[]>
   dateFilter: string | null
+  /** Auto mode's free-text brief for the whole day. */
+  brief?: string
+  /** The brief text the current selection was planned from. */
+  plannedBrief?: string
 }
 
 const draftKey = (dates: string[]): string => [...dates].sort().join(',')

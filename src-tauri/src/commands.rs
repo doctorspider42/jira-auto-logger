@@ -237,6 +237,12 @@ pub async fn llm_preview_prompt(request: SuggestionRequest, state: State<'_, App
 }
 
 #[tauri::command]
+pub async fn llm_plan_brief(request: BriefPlanRequest, state: State<'_, AppState>) -> Result<Envelope<BriefPlanResult>, ()> {
+    let llm = state.llm.clone();
+    Ok(to_result("llm:planBrief", async move { llm.plan_brief(&request).await }).await)
+}
+
+#[tauri::command]
 pub async fn llm_regenerate_description(request: RegenerateDescriptionRequest, state: State<'_, AppState>) -> Result<Envelope<RegenerateDescriptionResult>, ()> {
     let llm = state.llm.clone();
     Ok(to_result("llm:regenerateDescription", async move { llm.regenerate_description(&request).await }).await)

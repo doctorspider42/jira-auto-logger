@@ -10,6 +10,15 @@ workflow picks the section whose version matches the one being published; a
 push with no matching section falls back to GitHub's auto-generated notes.
 Write for users, not for the commit log — see the `release` skill.
 
+## 1.0.13 — 2026-12-18
+
+- **Describe your day in one sentence.** Auto mode in "New entries" has a new
+  "Day brief" field that is not tied to any project: write something like
+  "stand-up in Project 1, then fill the rest of the day" and the agent picks
+  the projects, splits the hours and writes a note for each of them. Press
+  Enter to go straight to the suggestions (Shift+Enter for a new line), or
+  "Plan it" to see and tweak the plan first.
+
 ## 1.0.12 — 2026-12-03
 
 - **No more CPU drain while the app sits in the tray.** On Windows, themes

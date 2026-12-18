@@ -121,6 +121,12 @@ export function SuggestionWizard({
   const [error, setError] = useState<AppError | null>(null)
   const [preview, setPreview] = useState<PromptPreview[] | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
+  /** Auto mode: the day described in the user's own words, for every project at once. */
+  const [brief, setBrief] = useState(restored?.brief ?? '')
+  /** The brief the selection on screen was planned from; any other text is not applied yet. */
+  const [plannedBrief, setPlannedBrief] = useState(restored?.plannedBrief ?? '')
+  const [planning, setPlanning] = useState(false)
+  const briefPending = mode === 'auto' && brief.trim() !== '' && brief.trim() !== plannedBrief
 
   const projectById = useMemo(
     () => new Map(config.projects.map((p) => [p.id, p])),
@@ -142,6 +148,8 @@ export function SuggestionWizard({
       return
     }
     setSelections((current) => selectionsFromScan(scan, projectById, current))
+    // The fresh scan replaced the planned selection, so the brief applies anew.
+    setPlannedBrief('')
     // Re-applied for every new scan and on switching back to auto.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scan, mode])
@@ -203,15 +211,40 @@ export function SuggestionWizard({
     else setError(result.error)
   }
 
+  /** Turns the brief into the selection: projects, hours and a note each - all still editable. */
+  const planBrief = async (): Promise<ProjectSelection[] | null> => {
+    setPlanning(true)
+    setError(null)
+    const result = await window.api.llm.planBrief({ dates, brief, selections, scan: scan ?? undefined })
+    setPlanning(false)
+    if (!result.ok) {
+      setError(result.error)
+      return null
+    }
+    setSelections(result.value.selections)
+    setPlannedBrief(brief.trim())
+    return result.value.selections
+  }
+
   const generate = async (): Promise<void> => {
     setBusy(true)
     setError(null)
-    rememberLastUsed({ selections })
+    // A brief not planned yet goes first, so typing it and pressing generate is enough.
+    let chosen = selections
+    if (briefPending) {
+      const planned = await planBrief()
+      if (!planned) {
+        setBusy(false)
+        return
+      }
+      chosen = planned
+    }
+    rememberLastUsed({ selections: chosen })
 
     const [suggestionsResult, commitResults] = await Promise.all([
-      window.api.llm.generateSuggestions(request),
+      window.api.llm.generateSuggestions({ dates, selections: chosen }),
       Promise.all(
-        selections.map(async (selection) => {
+        chosen.map(async (selection) => {
           const project = projectById.get(selection.projectId)
           if (!selection.useCommits || !project || project.gitFolders.length === 0) {
             return { projectId: selection.projectId, commits: [] as CommitInfo[] }
@@ -257,14 +290,14 @@ export function SuggestionWizard({
   // Cheaper than writing to the store on every keystroke: the store only needs
   // the final state, so keep a snapshot and park it once, on unmount.
   useEffect(() => {
-    latest.current = { dates, step, layout, selections, groups, commitsByProject, dateFilter }
+    latest.current = { dates, step, layout, selections, groups, commitsByProject, dateFilter, brief, plannedBrief }
   })
   useEffect(
     () => () => {
       const draft = latest.current
       if (dropped.current || !draft) return
       // Nothing typed and nothing generated - don't mark the day with an empty draft.
-      if (draft.groups.length === 0 && draft.selections.length === 0) discardDraft(dates)
+      if (draft.groups.length === 0 && draft.selections.length === 0 && !draft.brief?.trim()) discardDraft(dates)
       else saveDraft(draft)
     },
     // Runs once, on unmount, over whatever the last render left in the ref.
@@ -474,7 +507,7 @@ export function SuggestionWizard({
     onDone()
   }
 
-  const canGenerate = selections.length > 0
+  const canGenerate = selections.length > 0 || briefPending
   useDialogEscape(onClose)
 
   const locale = dateLocale(config.language)
@@ -545,7 +578,7 @@ export function SuggestionWizard({
           {activity && !likely && (
             <ActivityTrail activity={activity} color={color} workingHours={config.workingHoursPerDay} locale={locale} />
           )}
-          {!likely && (
+          {(!likely || selection.note) && (
             <label className="field wizard-note">
               <span className="muted">{t('wizard.note')}</span>
               <textarea
@@ -826,6 +859,12 @@ export function SuggestionWizard({
           ) : (
             <>
               {renderDays()}
+              {brief.trim() && plannedBrief && (
+                <div className="wizard-side-block">
+                  <span className="eyebrow">{t('wizard.yourBrief')}</span>
+                  <p className="wizard-note-echo">{brief}</p>
+                </div>
+              )}
               {notes.length > 0 && (
                 <div className="wizard-side-block">
                   <span className="eyebrow">{t('wizard.yourNotes')}</span>
@@ -847,9 +886,42 @@ export function SuggestionWizard({
           {error && <ErrorBanner error={error} />}
           {step === 'input' && mode === 'auto' && scanError && <ErrorBanner error={scanError} />}
           {busy && step === 'input' && <FunnyLoader />}
+          {step === 'input' && mode === 'auto' && (
+            <section className="wizard-card auto-brief">
+              <header className="wizard-card-head">
+                <Icon name="sparkle" size={15} />
+                <h2>{t('wizard.brief')}</h2>
+                <HelpTip label={t('wizard.helpLabel')}>{t('wizard.briefHint')}</HelpTip>
+                <span className="spacer" />
+                {brief.trim() !== '' && !briefPending && (
+                  <span className="auto-brief-done muted">
+                    <Icon name="check" size={12} />
+                    {t('wizard.briefPlanned')}
+                  </span>
+                )}
+                <button className="btn btn-sm" onClick={() => void planBrief()} disabled={planning || busy || !brief.trim()}>
+                  {planning && !busy && <span className="spinner" />}
+                  {planning && !busy ? t('wizard.planning') : t('wizard.planBrief')}
+                </button>
+              </header>
+              <textarea
+                value={brief}
+                placeholder={t('wizard.briefPlaceholder')}
+                aria-label={t('wizard.brief')}
+                onChange={(e) => setBrief(e.target.value)}
+                onKeyDown={(e) => {
+                  // Enter fires the whole run, like the primary button; Shift+Enter
+                  // is a new line, and an IME composition keeps its own Enter.
+                  if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+                  e.preventDefault()
+                  if (canGenerate && !planning && !busy) void generate()
+                }}
+              />
+            </section>
+          )}
           {step === 'input' ? (
             selections.length === 0 ? (
-              <p className="wizard-empty muted">{t('wizard.pickProjects')}</p>
+              !briefPending && <p className="wizard-empty muted">{t('wizard.pickProjects')}</p>
             ) : (
               selections.map(renderSelectionCard)
             )
@@ -884,7 +956,7 @@ export function SuggestionWizard({
           <>
             <button
               className="btn btn-ghost"
-              disabled={previewLoading || busy || !canGenerate}
+              disabled={previewLoading || busy || selections.length === 0}
               onClick={showPreview}
               title={t('wizard.previewContextHint')}
             >
@@ -903,7 +975,12 @@ export function SuggestionWizard({
               {t('app.cancel')}
             </button>
             <button className="btn btn-primary btn-lg" disabled={busy || !canGenerate} onClick={generate}>
-              {busy ? t('wizard.generating') : t('wizard.generate')}
+              {planning ? t('wizard.planning') : busy ? t('wizard.generating') : briefPending ? t('wizard.planAndGenerate') : t('wizard.generate')}
+              {mode === 'auto' && brief.trim() !== '' && !busy && (
+                <span className="wizard-enter-hint" title={t('wizard.enterHint')} aria-hidden>
+                  <Icon name="enter" size={14} />
+                </span>
+              )}
             </button>
           </>
         ) : (

@@ -101,6 +101,7 @@ const PATHS: Record<string, JSX.Element> = {
   ),
   close: <path d="M6 6l12 12M18 6L6 18" />,
   check: <path d="M5 12l5 5 9-10" />,
+  enter: <path d="M19 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4" />,
   code: <path d="M8 6l-5 6 5 6M16 6l5 6-5 6" />,
   refresh: <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" />,
   folder: <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />,

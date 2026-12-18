@@ -79,6 +79,7 @@ export function createTauriApi(): IpcApi {
     llm: {
       generateSuggestions: (request) => invoke('llm_generate_suggestions', { request }),
       previewPrompt: (request) => invoke('llm_preview_prompt', { request }),
+      planBrief: (request) => invoke('llm_plan_brief', { request }),
       regenerateDescription: (request) => invoke('llm_regenerate_description', { request }),
       startClaudeLogin: () => invoke('llm_start_claude_login')
     },

@@ -23,6 +23,7 @@ use std::sync::Arc;
 
 const MAIN_PROMPT: &str = include_str!("main_prompt.txt");
 const REGENERATE_PROMPT: &str = include_str!("regenerate_prompt.txt");
+const BRIEF_PROMPT: &str = include_str!("brief_prompt.txt");
 
 /// Appended to the prompt when the first answer was empty although the day
 /// still had hours to fill.
@@ -184,6 +185,26 @@ impl LlmService {
             }
         }
         Ok(previews)
+    }
+
+    /// Auto mode: one pass turns the day's free-text brief into a selection -
+    /// projects, hours per date and a note each. The generation passes stay
+    /// isolated per project; the notes are how the brief reaches them.
+    pub async fn plan_brief(&self, request: &BriefPlanRequest) -> AppResult<BriefPlanResult> {
+        let brief = request.brief.trim();
+        if brief.is_empty() {
+            return Err(AppError::new(ErrorCode::ConfigInvalid, "The brief is empty"));
+        }
+        let config = self.config.get();
+        let projects: Vec<&ProjectConfig> = config.projects.iter().filter(|p| !p.archived).collect();
+        let prompt = BRIEF_PROMPT
+            .replace("{{language}}", language_name(&config.language))
+            .replace("{{input}}", &brief_input(request, &projects, config.working_hours_per_day).to_string());
+        logger::info("llm", "plan brief", Some(json!({ "dates": request.dates.len(), "projects": projects.len(), "promptLength": prompt.len() })));
+        let LlmCompletion { text, model } = self.complete_for("brief", &prompt, &[]).await?;
+        let selections = parse_brief_plan(&text, &request.dates, &projects, &request.selections)?;
+        logger::info("llm", &format!("brief planned onto {} projects", selections.len()), Some(json!({ "model": model })));
+        Ok(BriefPlanResult { selections, model })
     }
 
     pub async fn regenerate_description(&self, request: &RegenerateDescriptionRequest) -> AppResult<RegenerateDescriptionResult> {
@@ -719,6 +740,103 @@ impl LlmService {
     }
 }
 
+/// The planner's view: every project with the current proposal and, when the
+/// scan ran, its evidence in counts. No commit text - the plan only splits time.
+fn brief_input(request: &BriefPlanRequest, projects: &[&ProjectConfig], hours_per_day: f64) -> Value {
+    let scan = request.scan.as_ref();
+    let rows: Vec<Value> = projects
+        .iter()
+        .map(|p| {
+            let selection = request.selections.iter().find(|s| s.project_id == p.id);
+            let mut row = json!({
+                "id": p.id,
+                "name": p.name,
+                "jiraKeys": p.targets.iter().map(|t| t.jira_project_key.clone()).collect::<Vec<_>>(),
+                "selected": selection.is_some(),
+            });
+            if let Some(s) = selection {
+                let hint: Map<String, Value> = s.hours_hint.iter().filter(|(_, h)| **h > 0.0).map(|(d, h)| (d.clone(), js_number(round2(*h)))).collect();
+                if !hint.is_empty() {
+                    row["hoursHint"] = Value::Object(hint);
+                }
+                if !s.note.trim().is_empty() {
+                    row["note"] = json!(clip(s.note.trim(), INSTRUCTION_LIMIT));
+                }
+            }
+            if let Some(activity) = scan.and_then(|scan| scan.projects.iter().find(|a| a.project_id == p.id)) {
+                let sum = |f: fn(&ProjectDayActivity) -> u32| activity.days.iter().map(f).sum::<u32>();
+                let mut evidence = json!({ "status": activity.status });
+                if sum(|d| d.commit_count) > 0 {
+                    evidence["commits"] = json!(sum(|d| d.commit_count));
+                }
+                if sum(|d| d.jira_activity_count) > 0 {
+                    evidence["jiraActivity"] = json!(sum(|d| d.jira_activity_count));
+                }
+                if activity.days.iter().any(|d| d.uncommitted.is_some()) {
+                    evidence["uncommitted"] = json!(true);
+                }
+                if activity.recent_day_count > 0 {
+                    evidence["loggedRecently"] = json!(format!("{}/{}", activity.recent_logged_days, activity.recent_day_count));
+                }
+                row["evidence"] = evidence;
+            }
+            row
+        })
+        .collect();
+    let mut input = json!({ "dates": request.dates, "workingHoursPerDay": js_number(hours_per_day) });
+    if let Some(scan) = scan.filter(|s| !s.days.is_empty()) {
+        let remaining: Map<String, Value> = scan.days.iter().map(|d| (d.date.clone(), js_number(round2(d.remaining_hours)))).collect();
+        input["remainingHours"] = Value::Object(remaining);
+    }
+    input["projects"] = Value::Array(rows);
+    input["brief"] = json!(clip(request.brief.trim(), INSTRUCTION_LIMIT));
+    input
+}
+
+/// The planner's answer as a selection. Unknown projects and dates are
+/// dropped; a project keeps the toggles the user already set for it.
+fn parse_brief_plan(text: &str, dates: &[String], projects: &[&ProjectConfig], current: &[ProjectSelection]) -> AppResult<Vec<ProjectSelection>> {
+    let raw = extract_json_array(text)?;
+    let mut selections: Vec<ProjectSelection> = Vec::new();
+    for row in raw.iter().filter(|r| r.is_object()) {
+        let id = row["projectId"].as_str().unwrap_or_default().trim();
+        let Some(project) = projects.iter().find(|p| p.id == id) else { continue };
+        if selections.iter().any(|s| s.project_id == project.id) {
+            continue;
+        }
+        let hours_hint: BTreeMap<String, f64> = dates
+            .iter()
+            .filter_map(|d| row["hours"].get(d).filter(|h| !h.is_null()).map(|h| (d.clone(), normalize_plan_hours(h))))
+            .filter(|(_, h)| *h > 0.0)
+            .collect();
+        let kept = current.iter().find(|s| s.project_id == project.id);
+        selections.push(ProjectSelection {
+            project_id: project.id.clone(),
+            note: row["note"].as_str().map(|n| n.trim().to_string()).unwrap_or_default(),
+            use_commits: kept.map_or(!project.git_folders.is_empty(), |s| s.use_commits),
+            allow_new_issues: kept.is_some_and(|s| s.allow_new_issues),
+            hours_hint,
+        });
+    }
+    if selections.is_empty() {
+        return Err(AppError::with_details(ErrorCode::LlmBadResponse, "The model matched the brief to no project", text.chars().take(2000).collect::<String>()));
+    }
+    Ok(selections)
+}
+
+/// Like `normalize_hours`, but 0 stays 0: a plan may leave a project out of a date.
+fn normalize_plan_hours(hours: &Value) -> f64 {
+    let value = match hours {
+        Value::Number(n) => n.as_f64().unwrap_or(0.0),
+        Value::String(s) => s.trim().parse().unwrap_or(0.0),
+        _ => 0.0,
+    };
+    if !value.is_finite() || value <= 0.0 {
+        return 0.0;
+    }
+    ((value * 4.0).round() / 4.0).min(24.0)
+}
+
 /// Whether any requested date still has hours left to log.
 fn has_remaining_budget(dates: &[String], logged: &HashMap<String, f64>, hours_per_day: f64) -> bool {
     dates.iter().any(|d| hours_per_day - logged.get(d).copied().unwrap_or(0.0) > 0.01)
@@ -1080,5 +1198,28 @@ mod tests {
     fn numbers_print_like_javascript() {
         assert_eq!(js_number(8.0).to_string(), "8");
         assert_eq!(js_number(7.5).to_string(), "7.5");
+    }
+
+    #[test]
+    fn brief_plan_keeps_known_projects_dates_and_toggles() {
+        let alpha = ProjectConfig { id: "a".into(), name: "Alpha".into(), git_folders: vec![GitFolder::default()], ..Default::default() };
+        let beta = ProjectConfig { id: "b".into(), name: "Beta".into(), ..Default::default() };
+        let projects = vec![&alpha, &beta];
+        let dates = vec!["2026-12-18".to_string()];
+        let current = vec![ProjectSelection { project_id: "a".into(), use_commits: false, allow_new_issues: true, ..Default::default() }];
+        let text = r#"Plan: [{"projectId":"b","hours":{"2026-12-18":0.4,"2026-12-19":3},"note":" daily 0.5 h "},
+            {"projectId":"ghost","hours":{"2026-12-18":2}},
+            {"projectId":"a","hours":{"2026-12-18":"7.5"},"note":"rest"}]"#;
+        let plan = parse_brief_plan(text, &dates, &projects, &current).unwrap();
+        assert_eq!(plan.len(), 2);
+        assert_eq!(plan[0].project_id, "b");
+        assert_eq!(plan[0].note, "daily 0.5 h");
+        assert_eq!(plan[0].hours_hint.get("2026-12-18"), Some(&0.5));
+        assert!(!plan[0].hours_hint.contains_key("2026-12-19"));
+        // Toggles the user set survive; a new project with no repo skips commits.
+        assert!(!plan[0].use_commits);
+        assert!(!plan[1].use_commits && plan[1].allow_new_issues);
+        assert_eq!(plan[1].hours_hint.get("2026-12-18"), Some(&7.5));
+        assert!(parse_brief_plan(r#"[{"projectId":"ghost"}]"#, &dates, &projects, &current).is_err());
     }
 }

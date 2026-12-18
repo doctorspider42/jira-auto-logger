@@ -1161,3 +1161,36 @@
   font-size: 12px;
   color: var(--warning);
 }
+
+/* ---------- Auto mode: day brief ---------- */
+
+.auto-brief {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line-soft));
+}
+
+.auto-brief .wizard-card-head > svg {
+  color: var(--accent);
+}
+
+.auto-brief textarea {
+  min-height: 64px;
+  resize: vertical;
+}
+
+.auto-brief-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+/* The Enter glyph: pressing Enter in the brief fires this button. */
+.wizard-enter-hint {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 1px 4px;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 4px;
+  opacity: 0.8;
+}

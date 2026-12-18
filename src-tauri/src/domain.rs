@@ -400,6 +400,28 @@ pub struct SuggestionRequest {
     pub selections: Vec<ProjectSelection>,
 }
 
+/// Auto mode's free-text brief for the whole day, independent of projects:
+/// one LLM pass turns it into a project selection (hours and per-project notes).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BriefPlanRequest {
+    pub dates: Vec<String>,
+    pub brief: String,
+    /// The selection on screen: the scan's proposal plus the user's edits.
+    pub selections: Vec<ProjectSelection>,
+    /// The activity scan, when it finished: budgets and evidence per project.
+    pub scan: Option<ActivityScanResult>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BriefPlanResult {
+    /// The new selection, replacing the one on screen.
+    pub selections: Vec<ProjectSelection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSuggestions {
