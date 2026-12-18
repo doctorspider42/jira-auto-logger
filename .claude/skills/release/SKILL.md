@@ -122,8 +122,9 @@ the same version. `workflow_dispatch` behaves the same as a push (publishes).
 - Packaging config lives in `src-tauri/tauri.conf.json` (identifier `com.doctorspider42.jira-auto-logger`, bundle targets, updater). macOS self-updates like the others now that it is signed: the `app` target produces the `.app.tar.gz` updater bundle behind the `darwin-*` entries in `latest.json` (before 1.0.3 the targets had only `dmg`, so no macOS update ever reached the feed).
 - Linux builds run on `ubuntu-22.04` and need `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`.
 - `npm ci` in CI retries twice with pauses - hosted runners occasionally throw `ECONNRESET` from the npm registry. A single red job that died in `npm ci` within seconds is almost certainly that flake: `gh run rerun <id> --failed` first, investigate only if it fails repeatedly.
+- A job that fails with "The job was not acquired by Runner" never got a machine, usually because no macOS arm64 runner was free. Our code is not the cause. `gh run rerun <id> --failed` fixes it, and the release stays a draft until every build passes.
 - Typecheck and `cargo test` run in CI before the build; a failure stops the release on all three platforms.
-- Workflow files can only be pushed over the SSH remote (the `gh` token lacks the `workflow` scope).
+- `origin` is the HTTPS remote, authenticated through the `gh` token. The token carries the `workflow` scope, so changes under `.github/workflows/` push like any other commit. SSH to GitHub is not set up on the maintainer's Mac (`Permission denied (publickey)`). If a workflow push is rejected for a missing scope, run `gh auth refresh -s workflow`.
 
 ## Local installers
 
