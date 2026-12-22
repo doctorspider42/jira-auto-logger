@@ -300,6 +300,30 @@
   color: var(--muted);
 }
 
+.calendar-day.holiday .calendar-day-number,
+.calendar-title-holiday,
+.calendar-title-holiday .soft {
+  color: var(--danger);
+}
+
+/* An image layer, so the theme's own tile, weekend and hover colors stay underneath. */
+.calendar-month .calendar-grid .calendar-day.holiday,
+.week-view .week-day.holiday {
+  --holiday-tint: color-mix(in srgb, var(--danger) 9%, transparent);
+  background-image: linear-gradient(var(--holiday-tint), var(--holiday-tint));
+}
+
+.calendar-day-holiday {
+  flex: 1;
+  min-width: 0;
+  margin: -3px 6px 0 2px;
+  overflow: hidden;
+  color: var(--danger);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .calendar-day.today .calendar-day-number {
   background: var(--accent);
   color: var(--accent-ink);
@@ -701,6 +725,10 @@
   text-transform: capitalize;
 }
 
+.inspector-week-day.holiday .inspector-week-label {
+  color: var(--danger);
+}
+
 .inspector-week-day.today .inspector-week-label {
   color: var(--accent);
   font-weight: 600;
@@ -845,6 +873,16 @@
 .week-day-number {
   font-size: 18px;
   font-weight: 600;
+}
+
+.week-day.holiday .week-day-number,
+.week-day-holiday,
+.inspector-holiday {
+  color: var(--danger);
+}
+
+.week-day-holiday {
+  font-size: 12px;
 }
 
 .week-day.today .week-day-number {

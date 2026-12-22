@@ -11,6 +11,8 @@ interface Props {
   config: AppConfig
   /** Selected ISO dates, sorted; one day or a dragged range. */
   dates: string[]
+  /** Public holidays: ISO date -> name. */
+  holidays: Map<string, string>
   worklogsByDate: Map<string, CalendarEntry[]>
   draftDates: Set<string>
   onSuggest: (dates: string[]) => void
@@ -86,6 +88,7 @@ function copyOf(entry: CalendarEntry, date: string, seconds = entry.timeSpentSec
 export function DayInspector({
   config,
   dates,
+  holidays,
   worklogsByDate,
   draftDates,
   onSuggest,
@@ -186,7 +189,7 @@ export function DayInspector({
     0
   )
   const weekTarget = week
-    .filter((d) => d.getDay() !== 0 && d.getDay() !== 6)
+    .filter((d) => d.getDay() !== 0 && d.getDay() !== 6 && !holidays.has(toIsoDate(d)))
     .reduce((sum, d) => sum + targetOf(toIsoDate(d)), 0)
 
   const weekBlock = (
@@ -211,7 +214,7 @@ export function DayInspector({
           return (
             <button
               key={dIso}
-              className={`inspector-week-day ${dates.includes(dIso) ? 'selected' : ''} ${isToday(d) ? 'today' : ''}`}
+              className={`inspector-week-day ${dates.includes(dIso) ? 'selected' : ''} ${isToday(d) ? 'today' : ''} ${holidays.has(dIso) ? 'holiday' : ''}`}
               onClick={() => onSelectDay(d)}
               title={`${format(d, 'EEEE d MMM', { locale })}: ${formatHours(seconds)}${t('app.hoursShort')}`}
             >
@@ -272,6 +275,7 @@ export function DayInspector({
         <div className="eyebrow">
           {format(day, 'EEEE', { locale })}
           {isToday(day) && ` · ${t('calendar.today')}`}
+          {holidays.has(dates[0]) && <span className="inspector-holiday"> · {holidays.get(dates[0])}</span>}
         </div>
         <div className="inspector-title-row">
           <h2 className="inspector-title">{format(day, 'd MMMM', { locale })}</h2>

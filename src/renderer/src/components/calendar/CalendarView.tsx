@@ -14,6 +14,7 @@ import { SuggestionWizard } from '@/components/wizard/SuggestionWizard'
 import { findDraft, useAppStore } from '@/store/appStore'
 import { useAssistantStore } from '@/store/assistantStore'
 import { dateLocale, formatHours, toIsoDate } from '@/utils/format'
+import { holidaysAround } from '@/utils/holidays'
 import { jiraIssueUrl, openExternal } from '@/utils/external'
 import { DayInspector, DayInspectorStrip } from './DayInspector'
 import { DayView } from './DayView'
@@ -206,6 +207,8 @@ export function CalendarView(): JSX.Element {
   // its week in the week view, the whole month in the month view.
   const isDayView = calendar.view === 'day'
   const isWeekView = calendar.view === 'week'
+  const shownDate = calendar.view === 'month' ? calendar.month : calendar.focusedDay
+  const holidays = useMemo(() => holidaysAround(config, shownDate), [config, shownDate])
   const scopedEntries = useMemo(() => {
     if (isDayView) {
       const iso = toIsoDate(calendar.focusedDay)
@@ -368,10 +371,10 @@ export function CalendarView(): JSX.Element {
           </button>
           <h1 className="page-title calendar-title">
             {isDayView ? (
-              <>
+              <span className={holidays.has(focusedIso) ? 'calendar-title-holiday' : undefined} title={holidays.get(focusedIso)}>
                 {format(calendar.focusedDay, 'EEEE', { locale })}{' '}
                 <span className="soft">{format(calendar.focusedDay, 'd MMMM', { locale })}</span>
-              </>
+              </span>
             ) : isWeekView ? (
               <>
                 {format(weekDays[0], 'd MMM', { locale })} – {format(weekDays[weekDays.length - 1], 'd MMM', { locale })}{' '}
@@ -515,6 +518,7 @@ export function CalendarView(): JSX.Element {
           config={config}
           month={calendar.month}
           days={calendar.days}
+          holidays={holidays}
           worklogsByDate={calendar.worklogsByDate}
           waitingHours={waitingHours}
           loading={calendar.loading}
@@ -536,6 +540,7 @@ export function CalendarView(): JSX.Element {
         ) : isWeekView ? (
           <WeekView
             days={weekDays}
+            holidays={holidays}
             worklogsByDate={calendar.worklogsByDate}
             ghosts={ghosts}
             selected={highlighted}
@@ -614,12 +619,14 @@ export function CalendarView(): JSX.Element {
                   const proposed = ghosts.get(iso) ?? []
                   const totalSeconds = worklogs.reduce((sum, w) => sum + w.timeSpentSeconds, 0)
                   const weekend = isWeekendDay(day)
+                  const holiday = holidays.get(iso)
                   const past = day < new Date() && !isToday(day)
                   // Unknown until the month has loaded - an empty day is not a missing one yet.
                   const missing =
                     !calendar.loading &&
                     isSameMonth(day, calendar.month) &&
                     !weekend &&
+                    !holiday &&
                     past &&
                     worklogs.length === 0 &&
                     proposed.length === 0
@@ -631,6 +638,7 @@ export function CalendarView(): JSX.Element {
                     'calendar-day',
                     !isSameMonth(day, calendar.month) && 'outside',
                     weekend && 'weekend',
+                    holiday && 'holiday',
                     isToday(day) && 'today',
                     highlighted.has(iso) && 'selected'
                   ]
@@ -643,7 +651,7 @@ export function CalendarView(): JSX.Element {
                       className={classes}
                       role="gridcell"
                       aria-selected={highlighted.has(iso)}
-                      aria-label={`${format(day, 'PPPP', { locale })}, ${formatHours(totalSeconds)} ${t('app.hoursShort')}`}
+                      aria-label={`${format(day, 'PPPP', { locale })}${holiday ? `, ${holiday}` : ''}, ${formatHours(totalSeconds)} ${t('app.hoursShort')}`}
                       onMouseDown={(e) => {
                         if (e.button !== 0) return
                         // The message field keeps the caret while days are picked for it.
@@ -655,6 +663,11 @@ export function CalendarView(): JSX.Element {
                     >
                       <div className="calendar-day-head">
                         <span className="calendar-day-number">{day.getDate()}</span>
+                        {holiday && (
+                          <span className="calendar-day-holiday" title={holiday}>
+                            {holiday}
+                          </span>
+                        )}
                         <span className="calendar-day-meta">
                           {draftDates.has(iso) && (
                             <span className="calendar-day-draft" title={t('calendar.draftPending')}>
@@ -739,6 +752,7 @@ export function CalendarView(): JSX.Element {
               <DayInspector
                 config={config}
                 dates={panelDates}
+                holidays={holidays}
                 worklogsByDate={calendar.worklogsByDate}
                 draftDates={draftDates}
                 onSuggest={openWizard}

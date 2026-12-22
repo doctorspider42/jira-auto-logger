@@ -131,7 +131,7 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
       const result = await window.api.llm.askAssistant({
         message: toMessage(parts),
         history,
-        holidays: holidaysAround(useAppStore.getState().config.holidays, new Date())
+        holidays: [...holidaysAround(useAppStore.getState().config, new Date()).keys()]
       })
       unsubscribe()
       if (started !== conversation) return

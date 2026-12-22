@@ -10,6 +10,15 @@ workflow picks the section whose version matches the one being published; a
 push with no matching section falls back to GitHub's auto-generated notes.
 Write for users, not for the commit log — see the `release` skill.
 
+## 1.0.17 — 2026-12-23
+
+- **Public holidays in red.** Pick a country in Settings and its public
+  holidays show up in red in the calendar, with their names. They count as days
+  off: the calendar no longer calls them missing and the assistant skips them.
+  Poland is picked by default when the app is in Polish.
+- **Open-source licenses.** Settings → Updates & privacy lists the libraries,
+  fonts and data the app is built on, with their licenses.
+
 ## 1.0.16 — 2026-12-22
 
 - **An assistant you can talk to.** The panel beside the calendar has a new

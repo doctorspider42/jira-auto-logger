@@ -580,6 +580,10 @@ html[data-theme='clairObscur']::after {
   box-shadow: inset 0 0 0 1px var(--co-gold);
 }
 
+[data-theme='clairObscur'] .calendar-day.holiday:not(:has(.calendar-day-entries > *)) .calendar-day-number {
+  color: color-mix(in srgb, var(--danger) 60%, transparent);
+}
+
 [data-theme='clairObscur'] .calendar-day.today:not(:has(.calendar-day-entries > *)) .calendar-day-number {
   background: transparent;
   box-shadow: none;

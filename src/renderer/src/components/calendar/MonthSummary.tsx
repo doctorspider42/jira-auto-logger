@@ -9,6 +9,8 @@ interface Props {
   config: AppConfig
   month: Date
   days: Date[]
+  /** Days off (ISO date -> name), never counted as missing. */
+  holidays: Map<string, string>
   worklogsByDate: Map<string, CalendarEntry[]>
   /** Hours the assistant proposes for this month, waiting for a decision. */
   waitingHours: number
@@ -25,7 +27,7 @@ const isWorkday = (d: Date): boolean => d.getDay() !== 0 && d.getDay() !== 6
  * one-click way to fill them) and the hours carrying each calendar-marked
  * custom field, e.g. overtime.
  */
-export function MonthSummary({ config, month, days, worklogsByDate, waitingHours, loading, onToggleConnection, onFillMissing }: Props): JSX.Element {
+export function MonthSummary({ config, month, days, holidays, worklogsByDate, waitingHours, loading, onToggleConnection, onFillMissing }: Props): JSX.Element {
   const { t } = useTranslation()
   const summary = useMemo(() => {
     const today = startOfDay(new Date())
@@ -34,7 +36,7 @@ export function MonthSummary({ config, month, days, worklogsByDate, waitingHours
     const missing = loading
       ? []
       : inMonth
-      .filter((d) => isWorkday(d) && isBefore(d, today) && (worklogsByDate.get(toIsoDate(d)) ?? []).length === 0)
+      .filter((d) => isWorkday(d) && !holidays.has(toIsoDate(d)) && isBefore(d, today) && (worklogsByDate.get(toIsoDate(d)) ?? []).length === 0)
       .map(toIsoDate)
     const marked = config.customFields
       .filter((f) => f.showInCalendar && f.calendarIcon)
@@ -51,7 +53,7 @@ export function MonthSummary({ config, month, days, worklogsByDate, waitingHours
       missing,
       marked
     }
-  }, [config.customFields, days, loading, month, worklogsByDate])
+  }, [config.customFields, days, holidays, loading, month, worklogsByDate])
 
   const monthName = format(month, 'LLLL', { locale: dateLocale(config.language) })
 

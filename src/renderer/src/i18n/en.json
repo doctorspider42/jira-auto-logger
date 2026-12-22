@@ -364,8 +364,9 @@
     "workingHours": "Working hours per day",
     "workdayStart": "Workday start",
     "showWeekends": "Show weekends in the calendar",
-    "polishHolidays": "Polish public holidays are days off",
-    "polishHolidaysHint": "The assistant skips them when it logs a longer period, such as leave.",
+    "holidays": "Public holidays",
+    "holidaysHint": "Shown in red in the calendar and counted as days off: they are never missing days, and the assistant skips them when it logs a longer period. Nationwide holidays only, not regional ones.",
+    "holidaysNone": "Don't show",
     "sectionAutomation": "Automation",
     "autoLoggerMode": "Auto logger",
     "autoLoggerOff": "Does nothing",
@@ -743,6 +744,16 @@
     "statusError": "Couldn't check for updates.",
     "checkNow": "Check for updates",
     "whatsNew": "What's new"
+  },
+  "licenses": {
+    "title": "Open-source licenses",
+    "intro": "The app uses these libraries, fonts and data. Click one to read its license.",
+    "search": "Search by name or license",
+    "direct": "Used directly",
+    "indirect": "Used by the ones above",
+    "source": "Project page",
+    "noText": "The package ships without a license text; see its project page.",
+    "empty": "Nothing matches."
   },
   "versionHistory": {
     "title": "What's new",

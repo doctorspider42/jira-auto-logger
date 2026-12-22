@@ -75,7 +75,7 @@ pub fn mock_config() -> AppConfig {
         "workingHoursPerDay": 8,
         "workdayStart": "09:00",
         "showWeekends": true,
-        "holidays": "pl",
+        "holidays": "PL",
         "issuePool": { "lookbackDays": 60, "maxIssues": 100 },
         "updates": { "mode": "ask" },
         "reports": {

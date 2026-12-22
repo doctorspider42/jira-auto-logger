@@ -537,6 +537,10 @@ ul.assistant-steps {
   color: var(--muted);
 }
 
+.range-picker-day.holiday {
+  color: var(--danger);
+}
+
 .range-picker-day.today {
   font-weight: 700;
   box-shadow: inset 0 0 0 1px var(--line);

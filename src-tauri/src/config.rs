@@ -37,7 +37,7 @@ pub fn default_config_value() -> Value {
         "workingHoursPerDay": 8,
         "workdayStart": "09:00",
         "showWeekends": true,
-        "holidays": "pl",
+        "holidays": "PL",
         "issuePool": { "lookbackDays": 60, "maxIssues": 100 },
         "updates": { "mode": "ask" },
         "telemetry": { "enabled": true },
@@ -172,9 +172,15 @@ pub fn migrate(stored: &Value) -> Value {
     }
 
     // New field: only a Polish setup can be assumed to have Polish holidays.
-    if !["pl", "none"].contains(&sc["holidays"].as_str().unwrap_or_default()) {
-        config["holidays"] = json!(if str_of(&config, "language") == "pl" { "pl" } else { "none" });
-    }
+    // It started as "pl" or "none", before other countries could be picked.
+    let holidays = sc["holidays"].as_str().unwrap_or_default();
+    config["holidays"] = if holidays == "none" {
+        json!("none")
+    } else if holidays.len() == 2 && holidays.chars().all(|c| c.is_ascii_alphabetic()) {
+        json!(holidays.to_ascii_uppercase())
+    } else {
+        json!(if str_of(&config, "language") == "pl" { "PL" } else { "none" })
+    };
 
     let auto = &mut config["autoLogger"];
     if !["off", "notify", "confirm", "auto"].contains(&str_of(auto, "mode")) {
@@ -449,4 +455,19 @@ fn migrate_legacy_connection(config: &mut Value, sc: &Value, secret: &dyn Fn(&st
     let id = new_id();
     config["connections"] = json!([{ "id": id, "name": name, "jira": jira, "tempo": tempo }]);
     config["activeConnectionIds"] = json!([id]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn holidays_become_a_country_code() {
+        let holidays = |config: Value| migrate(&json!({ "config": config }))["holidays"].clone();
+        assert_eq!(holidays(json!({ "language": "en", "holidays": "pl" })), "PL");
+        assert_eq!(holidays(json!({ "language": "pl", "holidays": "DE" })), "DE");
+        assert_eq!(holidays(json!({ "language": "pl", "holidays": "none" })), "none");
+        assert_eq!(holidays(json!({ "language": "pl" })), "PL");
+        assert_eq!(holidays(json!({ "language": "en" })), "none");
+    }
 }

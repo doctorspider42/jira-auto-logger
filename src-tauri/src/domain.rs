@@ -209,7 +209,7 @@ pub struct AppConfig {
     pub working_hours_per_day: f64,
     pub workday_start: String,
     pub show_weekends: bool,
-    /// Whose public holidays count as days off: `pl` or `none`.
+    /// Country whose public holidays count as days off (ISO code, e.g. `PL`), or `none`.
     pub holidays: String,
     pub issue_pool: IssuePoolConfig,
     pub updates: UpdateConfig,

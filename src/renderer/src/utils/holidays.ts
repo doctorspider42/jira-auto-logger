@@ -1,38 +1,50 @@
-import { addDays } from 'date-fns'
+import { momentTimezoneAdapter } from 'caldate/moment-timezone'
+import Holidays from 'date-holidays'
+import { addDays, parseISO } from 'date-fns'
 import type { AppConfig } from '@shared/domain'
 import { toIsoDate } from './format'
 
-/** Easter Sunday of a year in the Gregorian calendar (Meeus/Jones/Butcher). */
-function easterSunday(year: number): Date {
-  const a = year % 19
-  const b = Math.floor(year / 100)
-  const c = year % 100
-  const d = Math.floor(b / 4)
-  const e = b % 4
-  const g = Math.floor((8 * b + 13) / 25)
-  const h = (19 * a + b - d - g + 15) % 30
-  const i = Math.floor(c / 4)
-  const k = c % 4
-  const l = (32 + 2 * e + 2 * i - h - k) % 7
-  const m = Math.floor((a + 11 * h + 22 * l) / 451)
-  const n = h + l - 7 * m + 114
-  return new Date(year, Math.floor(n / 31) - 1, (n % 31) + 1)
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** Countries with holiday data, named in the app's language and sorted by name. */
+export function holidayCountries(language: string): Array<{ code: string; name: string }> {
+  const names = new Intl.DisplayNames([language], { type: 'region' })
+  return Object.keys(new Holidays().getCountries())
+    .map((code) => ({ code, name: names.of(code) ?? code }))
+    .sort((a, b) => a.name.localeCompare(b.name, language))
 }
 
-/** Statutory days off in Poland. */
-function polishHolidays(year: number): string[] {
-  const easter = easterSunday(year)
-  const fixed = ['01-01', '01-06', '05-01', '05-03', '08-15', '11-01', '11-11', '12-25', '12-26']
-  // Christmas Eve became a day off in 2025.
-  if (year >= 2025) fixed.push('12-24')
-  // Easter Sunday and Monday, Pentecost, Corpus Christi.
-  const movable = [0, 1, 49, 60].map((offset) => toIsoDate(addDays(easter, offset)))
-  return [...fixed.map((day) => `${year}-${day}`), ...movable].sort()
+const cache = new Map<string, Map<string, string>>()
+
+/** Nationwide days off of one year: ISO date -> holiday name. */
+function holidaysOfYear(country: string, year: number, language: string): Map<string, string> {
+  const key = `${country}|${year}|${language}`
+  const cached = cache.get(key)
+  if (cached) return cached
+  // The browser build defaults to `Temporal`, which macOS and Linux webviews lack.
+  const source = new Holidays(country, { types: ['public'], timezoneAdapter: momentTimezoneAdapter })
+  // Names missing in the app's language fall back to English.
+  source.setLanguages([language, 'en'])
+  const byDate = new Map<string, string>()
+  for (const holiday of source.getHolidays(year)) {
+    // Rounded, because a clock change makes a day 23 or 25 hours long.
+    const length = (holiday.end.getTime() - holiday.start.getTime()) / DAY_MS
+    // Half-days, e.g. Christmas Eve from 13:00 in Iceland, are still workdays.
+    if (length < 0.9) continue
+    // The holiday's own calendar date: `start` is an instant in its time zone.
+    const first = parseISO(holiday.date.slice(0, 10))
+    for (let i = 0; i < Math.round(length); i++) {
+      const iso = toIsoDate(addDays(first, i))
+      if (!byDate.has(iso)) byDate.set(iso, holiday.name)
+    }
+  }
+  cache.set(key, byDate)
+  return byDate
 }
 
-/** Public holidays of the years around a date, per the user's setting. */
-export function holidaysAround(setting: AppConfig['holidays'], date: Date): string[] {
-  if (setting !== 'pl') return []
+/** Public holidays of the years around a date, per the user's setting: ISO date -> name. */
+export function holidaysAround(config: Pick<AppConfig, 'holidays' | 'language'>, date: Date): Map<string, string> {
+  if (config.holidays === 'none') return new Map()
   const year = date.getFullYear()
-  return [year - 1, year, year + 1].flatMap(polishHolidays)
+  return new Map([year - 1, year, year + 1].flatMap((y) => [...holidaysOfYear(config.holidays, y, config.language)]))
 }

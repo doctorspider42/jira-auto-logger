@@ -31,7 +31,7 @@ export function RangePicker({ mode, onPick, onClose }: Props): JSX.Element {
   const count = mode === 'range' ? 2 : 1
   const months = Array.from({ length: count }, (_, i) => addMonths(first, i))
   const weekdays = t('calendar.weekdays', { returnObjects: true }) as string[]
-  const holidays = useMemo(() => new Set(holidaysAround(config.holidays, first)), [config.holidays, first])
+  const holidays = useMemo(() => holidaysAround(config, first), [config, first])
 
   const [logged, setLogged] = useState<Set<string>>(new Set())
   useEffect(() => {
@@ -142,6 +142,7 @@ export function RangePicker({ mode, onPick, onClose }: Props): JSX.Element {
                   const classes = [
                     'range-picker-day',
                     off && 'off',
+                    holidays.has(iso) && 'holiday',
                     iso === today && 'today',
                     iso === cursor && 'cursor',
                     inside && 'inside',
@@ -152,7 +153,8 @@ export function RangePicker({ mode, onPick, onClose }: Props): JSX.Element {
                       key={iso}
                       className={classes.filter(Boolean).join(' ')}
                       style={i === 0 ? { gridColumnStart: lead + 1 } : undefined}
-                      aria-label={format(day, 'PPPP', { locale })}
+                      aria-label={[format(day, 'PPPP', { locale }), holidays.get(iso)].filter(Boolean).join(', ')}
+                      title={holidays.get(iso)}
                       onMouseEnter={() => setCursor(iso)}
                       onClick={() => pick(iso)}
                     >

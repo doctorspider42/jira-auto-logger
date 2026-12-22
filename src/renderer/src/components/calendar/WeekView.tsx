@@ -8,6 +8,8 @@ import type { CalendarEntry } from './useCalendar'
 interface Props {
   /** The week's days, weekends already dropped when they are hidden. */
   days: Date[]
+  /** Public holidays: ISO date -> name. */
+  holidays: Map<string, string>
   worklogsByDate: Map<string, CalendarEntry[]>
   /** Entries the assistant proposes, not in Tempo yet. */
   ghosts: Map<string, Ghost[]>
@@ -33,6 +35,7 @@ interface Props {
  */
 export function WeekView({
   days,
+  holidays,
   worklogsByDate,
   ghosts,
   selected,
@@ -57,11 +60,13 @@ export function WeekView({
         const proposed = ghosts.get(iso) ?? []
         const total = entries.reduce((sum, e) => sum + e.timeSpentSeconds, 0)
         const weekend = day.getDay() === 0 || day.getDay() === 6
+        const holiday = holidays.get(iso)
         const past = day < new Date() && !isToday(day)
-        const missing = !loading && !weekend && past && entries.length === 0 && proposed.length === 0
+        const missing = !loading && !weekend && !holiday && past && entries.length === 0 && proposed.length === 0
         const classes = [
           'week-day',
           weekend && 'weekend',
+          holiday && 'holiday',
           isToday(day) && 'today',
           selected.has(iso) && 'selected'
         ]
@@ -104,6 +109,8 @@ export function WeekView({
                 style={{ width: `${Math.min(100, (total / dayTarget) * 100)}%` }}
               />
             </span>
+
+            {holiday && <span className="week-day-holiday">{holiday}</span>}
 
             <div className="week-day-entries">
               {proposed.map((ghost) => (

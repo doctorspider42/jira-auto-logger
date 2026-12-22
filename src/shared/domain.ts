@@ -179,8 +179,8 @@ export interface AppConfig {
   workdayStart: string
   /** Show Saturday/Sunday columns in the month calendar. */
   showWeekends: boolean
-  /** Whose public holidays count as days off. */
-  holidays: 'pl' | 'none'
+  /** Country whose public holidays count as days off (ISO code, e.g. 'PL'), or 'none'. */
+  holidays: string
   /** Tuning of the existing-issue pool offered to the LLM. */
   issuePool: IssuePoolConfig
   /** Automatic-update preference. */

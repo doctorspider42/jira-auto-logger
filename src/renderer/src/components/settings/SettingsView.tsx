@@ -21,6 +21,8 @@ import { UPDATE_NOTIFYING_STATUSES, useAppStore } from '@/store/appStore'
 import { THEMES } from '@/theme/themes'
 import { openExternal } from '@/utils/external'
 import { formatHours } from '@/utils/format'
+import { holidayCountries } from '@/utils/holidays'
+import { LicensesModal } from './LicensesModal'
 import { ModelSelect } from './ModelSelect'
 import { TokenHelp } from './TokenHelp'
 import './settings.css'
@@ -92,6 +94,7 @@ export function SettingsView(): JSX.Element {
   const [autoLoggerRunning, setAutoLoggerRunning] = useState(false)
   const [autoLoggerResult, setAutoLoggerResult] = useState('')
   const [showHistory, setShowHistory] = useState(false)
+  const [showLicenses, setShowLicenses] = useState(false)
 
   const [draft, setDraft] = useState<AppConfig>(() => structuredClone(saved))
   const [tests, setTests] = useState<Record<string, ConnectionTest>>({})
@@ -924,6 +927,8 @@ export function SettingsView(): JSX.Element {
     </>
   )
 
+  const countries = useMemo(() => holidayCountries(draft.language), [draft.language])
+
   const renderGeneral = (): JSX.Element => (
     <>
       <header className="settings-head">
@@ -969,12 +974,24 @@ export function SettingsView(): JSX.Element {
           </span>
         </div>
         {toggleRow(t('settings.showWeekends'), draft.showWeekends, (value) => patch({ showWeekends: value }))}
-        {toggleRow(
-          t('settings.polishHolidays'),
-          draft.holidays === 'pl',
-          (value) => patch({ holidays: value ? 'pl' : 'none' }),
-          t('settings.polishHolidaysHint')
-        )}
+        <div className="settings-row">
+          <span className="settings-row-label">
+            {t('settings.holidays')}
+            <HelpTip label={t('settings.holidays')}>{t('settings.holidaysHint')}</HelpTip>
+          </span>
+          <select
+            value={draft.holidays}
+            aria-label={t('settings.holidays')}
+            onChange={(e) => patch({ holidays: e.target.value })}
+          >
+            <option value="none">{t('settings.holidaysNone')}</option>
+            {countries.map((country) => (
+              <option key={country.code} value={country.code}>
+                {country.name}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
     </>
   )
@@ -1207,9 +1224,13 @@ export function SettingsView(): JSX.Element {
           <button className="link" onClick={() => setShowHistory(true)}>
             {t('settings.versionHistory')}
           </button>
+          <button className="link" onClick={() => setShowLicenses(true)}>
+            {t('licenses.title')}
+          </button>
         </div>
       </div>
       {showHistory && <VersionHistoryModal onClose={() => setShowHistory(false)} />}
+      {showLicenses && <LicensesModal onClose={() => setShowLicenses(false)} />}
     </>
   )
 

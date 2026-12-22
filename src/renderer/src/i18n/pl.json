@@ -378,8 +378,9 @@
     "workingHours": "Godziny robocze dziennie",
     "workdayStart": "Początek dnia pracy",
     "showWeekends": "Pokazuj weekendy w kalendarzu",
-    "polishHolidays": "Polskie święta to dni wolne",
-    "polishHolidaysHint": "Asystent pomija te dni, gdy loguje dłuższy okres, np. urlop.",
+    "holidays": "Święta państwowe",
+    "holidaysHint": "Na czerwono w kalendarzu i liczone jako dni wolne: nie trafiają do brakujących dni, a asystent je pomija, gdy loguje dłuższy okres. Tylko święta ogólnokrajowe, bez regionalnych.",
+    "holidaysNone": "Nie zaznaczaj",
     "sectionAutomation": "Automatyzacja",
     "autoLoggerMode": "Autologger",
     "autoLoggerOff": "Nic nie robi",
@@ -771,6 +772,16 @@
     "statusError": "Nie udało się sprawdzić aktualizacji.",
     "checkNow": "Sprawdź aktualizacje",
     "whatsNew": "Co nowego"
+  },
+  "licenses": {
+    "title": "Licencje open source",
+    "intro": "Aplikacja korzysta z tych bibliotek, czcionek i danych. Kliknij pozycję, aby zobaczyć treść licencji.",
+    "search": "Szukaj po nazwie lub licencji",
+    "direct": "Używane bezpośrednio",
+    "indirect": "Używane przez powyższe",
+    "source": "Strona projektu",
+    "noText": "Pakiet nie zawiera treści licencji, znajdziesz ją na stronie projektu.",
+    "empty": "Nic nie pasuje."
   },
   "versionHistory": {
     "title": "Co nowego",
