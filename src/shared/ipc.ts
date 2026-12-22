@@ -2,6 +2,9 @@ import type {
   ActivityScanRequest,
   ActivityScanResult,
   AppConfig,
+  AssistantReply,
+  AssistantRequest,
+  AssistantStep,
   AutoLoggerPrompt,
   AutoLoggerRunResult,
   BriefPlanRequest,
@@ -88,6 +91,12 @@ export interface IpcApi {
     previewPrompt(request: SuggestionRequest): Promise<Result<PromptPreview[]>>
     /** Auto mode: turns the day's free-text brief into a project selection. */
     planBrief(request: BriefPlanRequest): Promise<Result<BriefPlanResult>>
+    /** Assistant chat: answers a question or proposes entries. Writes nothing. */
+    askAssistant(request: AssistantRequest): Promise<Result<AssistantReply>>
+    /** Stops the question being answered; its askAssistant() then fails. */
+    cancelAssistant(): Promise<Result<void>>
+    /** Hears about every look-up the assistant makes while it works. */
+    onAssistantStep(callback: (step: AssistantStep) => void): () => void
     regenerateDescription(request: RegenerateDescriptionRequest): Promise<Result<RegenerateDescriptionResult>>
     /** Attempts to start the Claude CLI login flow in a system terminal. */
     startClaudeLogin(): Promise<Result<void>>
@@ -149,6 +158,8 @@ export const IPC_CHANNELS = {
   llmGenerateSuggestions: 'llm:generateSuggestions',
   llmPreviewPrompt: 'llm:previewPrompt',
   llmPlanBrief: 'llm:planBrief',
+  llmAskAssistant: 'llm:askAssistant',
+  llmCancelAssistant: 'llm:cancelAssistant',
   llmRegenerateDescription: 'llm:regenerateDescription',
   llmStartClaudeLogin: 'llm:startClaudeLogin',
   reportsGenerate: 'reports:generate',
@@ -165,5 +176,6 @@ export const IPC_CHANNELS = {
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
 
 /** Push channel: main → renderer updater state snapshots (see IpcApi.updates.onStateChange). */
+export const ASSISTANT_STEP_EVENT = 'llm:assistantStep'
 export const UPDATES_STATE_EVENT = 'updates:stateChange'
 export const AUTO_LOGGER_PROMPT_EVENT = 'autoLogger:promptRequested'

@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { AutoLoggerPrompt, UpdateState } from '@shared/domain'
-import { AUTO_LOGGER_PROMPT_EVENT, UPDATES_STATE_EVENT } from '@shared/ipc'
+import type { AssistantStep, AutoLoggerPrompt, UpdateState } from '@shared/domain'
+import { ASSISTANT_STEP_EVENT, AUTO_LOGGER_PROMPT_EVENT, UPDATES_STATE_EVENT } from '@shared/ipc'
 import type { IpcApi } from '@shared/ipc'
 
 export interface RuntimeInfo {
@@ -80,6 +80,9 @@ export function createTauriApi(): IpcApi {
       generateSuggestions: (request) => invoke('llm_generate_suggestions', { request }),
       previewPrompt: (request) => invoke('llm_preview_prompt', { request }),
       planBrief: (request) => invoke('llm_plan_brief', { request }),
+      askAssistant: (request) => invoke('llm_ask_assistant', { request }),
+      cancelAssistant: () => invoke('llm_cancel_assistant'),
+      onAssistantStep: (callback) => subscribe<AssistantStep>(ASSISTANT_STEP_EVENT, callback),
       regenerateDescription: (request) => invoke('llm_regenerate_description', { request }),
       startClaudeLogin: () => invoke('llm_start_claude_login')
     },

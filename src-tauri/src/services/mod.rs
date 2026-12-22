@@ -2,5 +2,6 @@
 
 pub mod connections;
 pub mod git;
+pub mod http;
 pub mod jira;
 pub mod tempo;

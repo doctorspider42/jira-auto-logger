@@ -28,6 +28,7 @@ pub fn default_config_value() -> Value {
             "copilotCliPath": "copilot",
             "copilotModel": "",
             "additionalInstructions": "",
+            "assistantInstructions": "",
             "enableThinking": true,
             "gitTools": false
         },
@@ -36,6 +37,7 @@ pub fn default_config_value() -> Value {
         "workingHoursPerDay": 8,
         "workdayStart": "09:00",
         "showWeekends": true,
+        "holidays": "pl",
         "issuePool": { "lookbackDays": 60, "maxIssues": 100 },
         "updates": { "mode": "ask" },
         "telemetry": { "enabled": true },
@@ -167,6 +169,11 @@ pub fn migrate(stored: &Value) -> Value {
     migrate_legacy_main_prompt(&mut config);
     for section in ["issuePool", "updates", "telemetry", "reports", "autoLogger"] {
         config[section] = merge(&defaults[section], sc.get(section));
+    }
+
+    // New field: only a Polish setup can be assumed to have Polish holidays.
+    if !["pl", "none"].contains(&sc["holidays"].as_str().unwrap_or_default()) {
+        config["holidays"] = json!(if str_of(&config, "language") == "pl" { "pl" } else { "none" });
     }
 
     let auto = &mut config["autoLogger"];

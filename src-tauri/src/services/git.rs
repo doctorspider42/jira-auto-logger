@@ -4,10 +4,12 @@ use crate::domain::{CommitInfo, GitFolder};
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::logger;
 use async_trait::async_trait;
+use regex::Regex;
 use serde_json::json;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 // Explicit escapes (unit/record separator) - literal control chars in source
 // are invisible and easy to lose in editors, which silently breaks parsing.
@@ -27,6 +29,103 @@ pub trait CommitSource: Send + Sync {
     /// None when it cannot be told cheaply.
     async fn branch_started(&self, _folder_path: &str, _branch: &str) -> Option<String> {
         None
+    }
+    /// Answers one question about a repository, as plain text for the model.
+    async fn look(&self, folder_path: &str, look: &RepoLook) -> AppResult<String>;
+}
+
+/// The questions the assistant may ask about a repository. The model only
+/// fills in the blanks and git is run by us, because handing it git itself is
+/// not read-only: `git branch -D`, `git diff --output=...` and
+/// `git grep --open-files-in-pager=...` all pass for reading.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RepoLook {
+    Log { from: String, to: String, branch: String, path: String, text: String, everyone: bool },
+    Show { commit: String, path: String },
+    /// Uncommitted changes.
+    Diff { path: String },
+    Files { text: String },
+    /// A committed file; what is only in the working tree shows in `Diff`.
+    Read { path: String, line: usize },
+    Grep { text: String, path: String },
+}
+
+/// Files that hold secrets even when somebody committed them.
+const SECRET_FILES: [&str; 9] = [".env*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "id_rsa*", "id_ed25519*"];
+const LOOK_TIMEOUT: Duration = Duration::from_secs(20);
+const LOG_ROWS: &str = "-n80";
+
+fn is_secret(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    SECRET_FILES.iter().any(|pattern| match (pattern.strip_prefix('*'), pattern.strip_suffix('*')) {
+        (Some(end), _) => name.ends_with(end),
+        (_, Some(start)) => name.starts_with(start),
+        _ => name == *pattern,
+    })
+}
+
+/// Everything (or one path, taken literally) except the secrets.
+fn pathspecs(path: &str) -> Vec<String> {
+    let mut specs = vec!["--".to_string(), if path.is_empty() { ":(top)".into() } else { format!(":(top,literal){path}") }];
+    specs.extend(SECRET_FILES.iter().map(|f| format!(":(top,exclude,icase,glob)**/{f}")));
+    specs
+}
+
+/// The git command behind a look. Whatever the model wrote ends up attached
+/// to an option, after `--`, or checked here, so it can never be an option.
+fn look_args(look: &RepoLook, authors: &[String]) -> Result<Vec<String>, String> {
+    let own = |args: &[&str]| args.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+    match look {
+        RepoLook::Log { from, to, branch, path, text, .. } => {
+            let mut args = own(&["log", "--source", "--shortstat", "--date=format:%Y-%m-%d %H:%M", "--pretty=format:%h %ad %an (%S) %s", LOG_ROWS]);
+            args.push(format!("--since={from}T00:00:00"));
+            args.push(format!("--until={to}T23:59:59"));
+            args.extend(authors.iter().map(|a| format!("--author={a}")));
+            if !text.is_empty() {
+                args.push("-i".into());
+                args.push(format!("--grep={}", escape_basic_regex(text)));
+            }
+            if branch.is_empty() {
+                args.push("--all".into());
+            } else if Regex::new(r"^[\w][\w./#+-]*$").unwrap().is_match(branch) && !branch.contains("..") {
+                args.push(branch.clone());
+            } else {
+                return Err("not a branch name".into());
+            }
+            args.push("--".into());
+            if !path.is_empty() {
+                args.push(format!(":(top,literal){path}"));
+            }
+            Ok(args)
+        }
+        RepoLook::Show { commit, path } => {
+            if !Regex::new("^[0-9a-fA-F]{4,40}$").unwrap().is_match(commit) {
+                return Err("not a commit hash".into());
+            }
+            let mut args = own(&["show", "--no-ext-diff", "--no-textconv", "--stat", "--patch", "--format=%h %an %aI%n%B", commit]);
+            args.extend(pathspecs(path));
+            Ok(args)
+        }
+        RepoLook::Diff { path } => {
+            let mut args = own(&["diff", "--no-ext-diff", "--no-textconv", "--stat", "--patch", "HEAD"]);
+            args.extend(pathspecs(path));
+            Ok(args)
+        }
+        RepoLook::Files { .. } => Ok(own(&["ls-files", "--full-name", "--", ":(top)"])),
+        RepoLook::Read { path, .. } => {
+            if path.is_empty() || is_secret(path) {
+                return Err("this file is not available".into());
+            }
+            Ok(own(&["cat-file", "-p", &format!("HEAD:{path}")]))
+        }
+        RepoLook::Grep { text, path } => {
+            if text.is_empty() {
+                return Err("no text to look for".into());
+            }
+            let mut args = own(&["grep", "-n", "-I", "-i", "-F", "--full-name", "--no-textconv", "-e", text, "HEAD"]);
+            args.extend(pathspecs(path));
+            Ok(args)
+        }
     }
 }
 
@@ -257,11 +356,36 @@ impl CommitSource for GitService {
         let out = git(folder_path, &["log", "--reverse", "--format=%aI", &range]).await.ok()?;
         out.lines().next().and_then(|l| l.get(..10)).map(String::from)
     }
+
+    async fn look(&self, folder_path: &str, look: &RepoLook) -> AppResult<String> {
+        let folder = (self.folders)().into_iter().find(|f| f.path == folder_path).unwrap_or_else(|| GitFolder { path: folder_path.into(), ..Default::default() });
+        let authors = match look {
+            RepoLook::Log { everyone: false, .. } if !folder.include_all_authors => author_patterns(&folder).await,
+            _ => Vec::new(),
+        };
+        let args = look_args(look, &authors).map_err(|why| AppError::new(ErrorCode::GitFailed, why))?;
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let out = match tokio::time::timeout(LOOK_TIMEOUT, git(folder_path, &args)).await {
+            Err(_) => return Err(AppError::new(ErrorCode::GitFailed, "git took too long")),
+            // grep exits with 1 when it finds nothing.
+            Ok(Err(e)) if matches!(look, RepoLook::Grep { .. }) && e.details.as_deref().unwrap_or_default().is_empty() => String::new(),
+            Ok(result) => result?,
+        };
+        Ok(match look {
+            RepoLook::Files { text } => {
+                let wanted = text.to_lowercase();
+                out.lines().filter(|f| f.to_lowercase().contains(&wanted)).collect::<Vec<_>>().join("\n")
+            }
+            RepoLook::Read { .. } if out.contains('\0') => "(binary file)".into(),
+            RepoLook::Read { line, .. } => out.lines().skip(line.saturating_sub(1)).collect::<Vec<_>>().join("\n"),
+            _ => out,
+        })
+    }
 }
 
 async fn git(folder: &str, args: &[&str]) -> AppResult<String> {
     let mut command = tokio::process::Command::new("git");
-    command.arg("-C").arg(folder).args(args);
+    command.arg("-C").arg(folder).args(args).kill_on_drop(true);
     #[cfg(windows)]
     {
         // No console window flashing up for every git call.
@@ -297,6 +421,83 @@ mod tests {
         let kept = drop_rewritten_copies(vec![commit("old", "backup/before"), commit("new", "feature"), commit("other", "origin/feature")], "feature");
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].hash, "new");
+    }
+
+    /// A throwaway repository with one commit, removed when dropped.
+    struct TestRepo(std::path::PathBuf);
+
+    impl TestRepo {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("jal-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("src")).unwrap();
+            std::fs::write(dir.join("src/export.rs"), "fn a() {}\nfn export_csv() {}\n").unwrap();
+            std::fs::write(dir.join(".env"), "TOKEN=hunter2\n").unwrap();
+            let repo = Self(dir);
+            repo.git(&["init", "-q", "-b", "feature/APP-1"]);
+            repo.git(&["add", "-A"]);
+            repo.git(&["commit", "-q", "-m", "Add [CSV] export"]);
+            repo
+        }
+
+        fn git(&self, args: &[&str]) {
+            let ident = ["-c", "user.name=Dev", "-c", "user.email=dev@x.y", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"];
+            assert!(std::process::Command::new("git").arg("-C").arg(&self.0).args(ident).args(args).status().unwrap().success());
+        }
+
+        async fn look(&self, look: RepoLook) -> AppResult<String> {
+            GitService::new(Arc::new(Vec::new)).look(self.0.to_str().unwrap(), &look).await
+        }
+    }
+
+    impl Drop for TestRepo {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[tokio::test]
+    async fn looks_answer_from_the_repository_without_its_secrets() {
+        let repo = TestRepo::new("looks");
+        let none = String::new;
+        let log = RepoLook::Log { from: "2020-01-01".into(), to: "2099-01-01".into(), branch: none(), path: "src".into(), text: "[csv]".into(), everyone: true };
+        let row = repo.look(log).await.unwrap();
+        assert!(row.contains("Add [CSV] export") && row.contains("feature/APP-1"), "{row}");
+        let hash = row.split(' ').next().unwrap().to_string();
+
+        let shown = repo.look(RepoLook::Show { commit: hash, path: none() }).await.unwrap();
+        assert!(shown.contains("+fn export_csv") && !shown.contains("hunter2"), "{shown}");
+        assert_eq!(repo.look(RepoLook::Read { path: "src/export.rs".into(), line: 2 }).await.unwrap(), "fn export_csv() {}");
+        assert!(repo.look(RepoLook::Read { path: ".env".into(), line: 1 }).await.is_err());
+        assert_eq!(repo.look(RepoLook::Files { text: "EXPORT".into() }).await.unwrap(), "src/export.rs");
+        assert!(repo.look(RepoLook::Grep { text: "export_csv".into(), path: none() }).await.unwrap().contains("src/export.rs:2:"));
+        assert_eq!(repo.look(RepoLook::Grep { text: "hunter2".into(), path: none() }).await.unwrap(), "");
+
+        std::fs::write(repo.0.join("src/export.rs"), "fn a() {}\nfn export_xlsx() {}\n").unwrap();
+        std::fs::write(repo.0.join(".env"), "TOKEN=hunter3\n").unwrap();
+        let diff = repo.look(RepoLook::Diff { path: none() }).await.unwrap();
+        assert!(diff.contains("+fn export_xlsx") && !diff.contains("hunter3"), "{diff}");
+    }
+
+    #[tokio::test]
+    async fn looks_cannot_smuggle_git_options() {
+        let repo = TestRepo::new("options");
+        let target = repo.0.join("pwned");
+        let option = format!("--output={}", target.display());
+        let log = |branch: &str, path: &str| RepoLook::Log { from: "2020-01-01".into(), to: "2099-01-01".into(), branch: branch.into(), path: path.into(), text: String::new(), everyone: true };
+        assert!(repo.look(log(&option, "")).await.is_err());
+        assert!(repo.look(RepoLook::Show { commit: option.clone(), path: String::new() }).await.is_err());
+        for look in [
+            log("", &option),
+            RepoLook::Diff { path: option.clone() },
+            RepoLook::Read { path: option.clone(), line: 1 },
+            RepoLook::Read { path: "../../../etc/hosts".into(), line: 1 },
+            RepoLook::Grep { text: "--open-files-in-pager=touch pwned".into(), path: option.clone() },
+        ] {
+            let out = repo.look(look).await.unwrap_or_default();
+            assert_eq!(out, "");
+        }
+        assert!(!target.exists());
     }
 
     #[test]

@@ -68,13 +68,14 @@ pub fn mock_config() -> AppConfig {
             "backend": "claude-cli",
             "openAi": { "apiKey": "", "model": "gpt-4o-mini", "baseUrl": "" },
             "claudeCliPath": "claude", "claudeModel": "", "copilotCliPath": "copilot", "copilotModel": "",
-            "additionalInstructions": "", "enableThinking": true, "gitTools": false
+            "additionalInstructions": "", "assistantInstructions": "", "enableThinking": true, "gitTools": true
         },
         "language": "en",
         "themeId": "dark",
         "workingHoursPerDay": 8,
         "workdayStart": "09:00",
         "showWeekends": true,
+        "holidays": "pl",
         "issuePool": { "lookbackDays": 60, "maxIssues": 100 },
         "updates": { "mode": "ask" },
         "reports": {
@@ -125,6 +126,7 @@ pub fn mock_issues(project_key: &str) -> Vec<JiraIssue> {
             issue(10304, "SHOP-204", "Discount codes service", "Story", false),
             issue(10305, "SHOP-205", "Update GDPR consent banner", "Task", false),
         ],
+        "HR" => vec![issue(10501, "HR-7", "Vacation leave", "Task", false)],
         _ => Vec::new(),
     }
 }
@@ -222,6 +224,25 @@ pub fn generate_worklogs(connection_id: &str) -> Vec<Worklog> {
             });
             id += 1;
             offset += hours * 3600;
+        }
+    }
+    // Last summer's leave, far outside the calendar's default view: how the
+    // assistant learns which issue leave is logged to.
+    if main {
+        let leave = mock_issues("HR").remove(0);
+        for day in (150..=156).map(|back| today - Duration::days(back)).filter(|d| !matches!(d.weekday(), Weekday::Sat | Weekday::Sun)) {
+            worklogs.push(Worklog {
+                tempo_worklog_id: id,
+                issue_id: leave.id.clone(),
+                issue_key: leave.key.clone(),
+                issue_summary: leave.summary.clone(),
+                description: "Vacation".into(),
+                time_spent_seconds: 8 * 3600,
+                start_date: day.format("%Y-%m-%d").to_string(),
+                start_time: Some("09:00:00".into()),
+                attributes: Vec::new(),
+            });
+            id += 1;
         }
     }
     worklogs

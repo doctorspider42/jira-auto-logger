@@ -172,6 +172,8 @@ export function SuggestionTable({
                   type="date"
                   value={suggestion.date}
                   onChange={(e) =>
+                    // Empty while a date is half typed.
+                    e.target.value &&
                     onChange({ ...suggestion, date: e.target.value })
                   }
                 />

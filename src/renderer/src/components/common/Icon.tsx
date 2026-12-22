@@ -99,6 +99,7 @@ const PATHS: Record<string, JSX.Element> = {
       <path d="M20 20l-4-4" />
     </>
   ),
+  send: <path d="M12 19V5M6 11l6-6 6 6" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   check: <path d="M5 12l5 5 9-10" />,
   enter: <path d="M19 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4" />,

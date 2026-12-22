@@ -4,7 +4,7 @@
 use super::data::{generate_worklogs, mock_issues, mulberry32, projects_by_connection, work_attributes};
 use crate::domain::{CommitInfo, CreateIssueRequest, JiraIssue, JiraIssueType, JiraProject, JiraUser, NewWorklog, TempoWorkAttribute, Worklog};
 use crate::error::{AppError, AppResult};
-use crate::services::git::{folder_label, CommitSource};
+use crate::services::git::{folder_label, CommitSource, RepoLook};
 use crate::services::jira::{default_issue_type, JiraActivity, JiraApi};
 use crate::services::tempo::TempoApi;
 use async_trait::async_trait;
@@ -316,5 +316,10 @@ impl CommitSource for MockGit {
             }
         }
         Ok(commits)
+    }
+
+    async fn look(&self, folder_path: &str, look: &RepoLook) -> AppResult<String> {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        Ok(format!("{}: nothing but mock data for {look:?}", folder_label(folder_path)))
     }
 }

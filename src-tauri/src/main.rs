@@ -49,6 +49,7 @@ fn main() {
     let config = Arc::new(ConfigService::new());
     let http = reqwest::Client::builder()
         .user_agent(concat!("jira-auto-logger/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(std::time::Duration::from_secs(10))
         .build()
         .expect("HTTP client");
     let connections = Arc::new(ConnectionManager::new(config.clone(), http.clone()));
@@ -128,6 +129,8 @@ fn main() {
             commands::activity_scan,
             commands::llm_preview_prompt,
             commands::llm_plan_brief,
+            commands::llm_ask_assistant,
+            commands::llm_cancel_assistant,
             commands::llm_regenerate_description,
             commands::llm_start_claude_login,
             commands::reports_generate,

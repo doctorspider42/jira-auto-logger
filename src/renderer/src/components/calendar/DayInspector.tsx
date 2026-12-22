@@ -78,7 +78,7 @@ function copyOf(entry: CalendarEntry, date: string, seconds = entry.timeSpentSec
 }
 
 /**
- * The panel beside the calendar. For a day with entries: what it holds and how
+ * The day tab of the panel beside the calendar. For a day with entries: what it holds and how
  * it splits across projects. For an empty day: what could fill it - the day's
  * commits, last week's same day to copy, recent issues to add an hour to.
  * Always: the week around it. A dragged range sums the days instead.
@@ -230,7 +230,7 @@ export function DayInspector({
     const first = parseISO(dates[0])
     const last = parseISO(dates[dates.length - 1])
     return (
-      <aside className="inspector" aria-label={t('calendar.selection')}>
+      <section className="inspector-body" aria-label={t('calendar.selection')}>
         <div>
           <div className="eyebrow">{t('calendar.selectedDays', { count: dates.length })}</div>
           <div className="inspector-title-row">
@@ -251,7 +251,7 @@ export function DayInspector({
             {t('calendar.clearSelection')}
           </button>
         </div>
-      </aside>
+      </section>
     )
   }
 
@@ -267,7 +267,7 @@ export function DayInspector({
   const shownCommits = (commits ?? []).slice(0, COMMITS_SHOWN)
 
   return (
-    <aside className="inspector" aria-label={t('calendar.selection')}>
+    <section className="inspector-body" aria-label={t('calendar.selection')}>
       <div>
         <div className="eyebrow">
           {format(day, 'EEEE', { locale })}
@@ -444,6 +444,6 @@ export function DayInspector({
       )}
 
       {weekBlock}
-    </aside>
+    </section>
   )
 }

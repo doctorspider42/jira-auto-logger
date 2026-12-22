@@ -20,16 +20,30 @@ import { Modal, useDialogEscape } from '@/components/common/Modal'
 import { findDraft, useAppStore, type WizardDraft } from '@/store/appStore'
 import type { CalendarEntry } from '@/components/calendar/useCalendar'
 import { useThemeText } from '@/theme/useThemeCopy'
+import { emptyFields, toAttributes } from '@/utils/attributes'
 import { dateLocale, formatHours } from '@/utils/format'
 import { ActivityTrail, AutoBudget, AutoPickList, hintTotal, hintsOf, selectionsFromScan, useActivityScan } from './AutoMode'
 import { SuggestionRow } from './SuggestionRow'
 import { SuggestionTable } from './SuggestionTable'
 import './wizard.css'
 
+/**
+ * Entries that already exist when the screen opens - the assistant's plan.
+ * There is no first step then, and the plan keeps the edits instead of a draft.
+ */
+export interface ReviewPlan {
+  groups: ProjectSuggestions[]
+  /** Takes the entries as they are when the screen is left without logging. */
+  onLeave(groups: ProjectSuggestions[]): void
+  /** Logs the entries; after a failure `groups` holds those still to be logged. */
+  onSubmit(groups: ProjectSuggestions[]): Promise<{ error: AppError | null; groups: ProjectSuggestions[] }>
+}
+
 interface SuggestionWizardProps {
   dates: string[]
   /** Generate immediately from the last-used projects after a scheduler notification click. */
   autoStart?: boolean
+  plan?: ReviewPlan
   /**
    * Entries already in Tempo, by date. They count toward a day's total so
    * topping up a half-logged day does not read as hours missing.
@@ -76,6 +90,7 @@ const nextId = (): string => `local-${++clientId}`
 export function SuggestionWizard({
   dates,
   autoStart = false,
+  plan,
   loggedByDate,
   onClose,
   onDone
@@ -89,9 +104,9 @@ export function SuggestionWizard({
 
   // Read once: the caller remounts the wizard (keyed by dates) whenever the
   // days change, so a draft picked up at mount stays the right one.
-  const [restored] = useState(() => findDraft(useAppStore.getState().drafts, dates))
+  const [restored] = useState(() => (plan ? null : findDraft(useAppStore.getState().drafts, dates)))
 
-  const [step, setStep] = useState<Step>(restored?.step ?? 'input')
+  const [step, setStep] = useState<Step>(plan ? 'suggestions' : (restored?.step ?? 'input'))
   /** Step-2 layout: stacked cards (default) or the experimental dense table. */
   const [layout, setLayout] = useState<'cards' | 'table'>(restored?.layout ?? 'cards')
   /** Selected projects with their per-generation inputs, in selection order. */
@@ -111,7 +126,7 @@ export function SuggestionWizard({
   /** A parked draft keeps its own selection; the first scan only fills an empty one. */
   const keepRestored = useRef(Boolean(restored?.selections.length))
 
-  const [groups, setGroups] = useState<ProjectSuggestions[]>(restored?.groups ?? [])
+  const [groups, setGroups] = useState<ProjectSuggestions[]>(plan?.groups ?? restored?.groups ?? [])
   /** When set, step 2 shows only the entries of this date. */
   const [dateFilter, setDateFilter] = useState<string | null>(restored?.dateFilter ?? null)
   const [commitsByProject, setCommitsByProject] = useState<Record<string, CommitInfo[]>>(
@@ -270,6 +285,20 @@ export function SuggestionWizard({
     setStep('suggestions')
   }
 
+  // Rewriting a description draws on the project's commits, which a generation
+  // would have fetched along the way.
+  useEffect(() => {
+    if (!plan) return
+    for (const id of new Set(plan.groups.map((g) => g.projectId))) {
+      const folders = projectById.get(id)?.gitFolders ?? []
+      if (folders.length === 0) continue
+      void window.api.git.getCommits(folders.map((f) => f.path), dates).then((result) => {
+        if (result.ok) setCommitsByProject((all) => ({ ...all, [id]: result.value }))
+      })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const autoStarted = useRef(false)
   useEffect(() => {
     // A parked generation for this day is shown as it is - the scheduler must
@@ -295,7 +324,7 @@ export function SuggestionWizard({
   useEffect(
     () => () => {
       const draft = latest.current
-      if (dropped.current || !draft) return
+      if (dropped.current || !draft || plan) return
       // Nothing typed and nothing generated - don't mark the day with an empty draft.
       if (draft.groups.length === 0 && draft.selections.length === 0 && !draft.brief?.trim()) discardDraft(dates)
       else saveDraft(draft)
@@ -308,6 +337,13 @@ export function SuggestionWizard({
   const discard = (): void => {
     dropped.current = true
     discardDraft(dates)
+    onClose()
+  }
+
+  const close = (): void => {
+    // Mid-way into Tempo there is nothing to go back to yet.
+    if (plan && busy) return
+    plan?.onLeave(groups)
     onClose()
   }
 
@@ -336,9 +372,7 @@ export function SuggestionWizard({
         issueIsSubtask: false,
         description: '',
         hours: 1,
-        customFields: Object.fromEntries(
-          fieldsForConnection(group.connectionId).map((f) => [f.key, f.type === 'boolean' ? false : ''])
-        )
+        customFields: emptyFields(fieldsForConnection(group.connectionId))
       }
     ])
 
@@ -470,6 +504,24 @@ export function SuggestionWizard({
     }
     setBusy(true)
     setError(null)
+    if (plan) {
+      const ready: ProjectSuggestions[] = []
+      for (const group of groups) {
+        const suggestions = await createNewIssues(group)
+        if (!suggestions) {
+          setBusy(false)
+          return
+        }
+        ready.push({ ...group, suggestions })
+      }
+      const result = await plan.onSubmit(ready)
+      setBusy(false)
+      if (result.error) {
+        setGroups(result.groups)
+        setError(result.error)
+      } else onDone()
+      return
+    }
     for (const group of groups) {
       if (group.suggestions.length === 0) continue
       const suggestions = await createNewIssues(group)
@@ -485,10 +537,7 @@ export function SuggestionWizard({
           description: s.description.trim(),
           timeSpentSeconds: Math.round(s.hours * 3600),
           startDate: s.date,
-          // Booleans always go out; empty strings would clear nothing, so skip them.
-          attributes: fields
-            .map((f) => ({ key: f.key, value: s.customFields[f.key] ?? (f.type === 'boolean' ? false : '') }))
-            .filter((a) => typeof a.value === 'boolean' || a.value !== '')
+          attributes: toAttributes(fields, s.customFields)
         }))
       )
       if (!result.ok) {
@@ -508,7 +557,7 @@ export function SuggestionWizard({
   }
 
   const canGenerate = selections.length > 0 || briefPending
-  useDialogEscape(onClose)
+  useDialogEscape(close)
 
   const locale = dateLocale(config.language)
   const sortedDates = [...dates].sort()
@@ -522,11 +571,11 @@ export function SuggestionWizard({
   const usedModels = [...new Set(groups.flatMap((g) => (g.model ? [g.model] : [])))]
 
   const steps = [
-    { id: 'input', label: t('wizard.stepContext') },
+    ...(plan ? [] : [{ id: 'input', label: t('wizard.stepContext') }]),
     { id: 'suggestions', label: t('wizard.stepReview') },
     { id: 'log', label: t('wizard.stepLog') }
   ]
-  const stepIndex = step === 'input' ? 0 : 1
+  const stepIndex = step === 'input' || plan ? 0 : 1
 
   const renderSelectionCard = (selection: ProjectSelection): JSX.Element | null => {
     const project = projectById.get(selection.projectId)
@@ -780,7 +829,7 @@ export function SuggestionWizard({
   return (
     <div className="wizard-screen" role="dialog" aria-modal="true" aria-label={t('wizard.title')}>
       <header className="wizard-header">
-        <button className="btn btn-icon" onClick={onClose} aria-label={t('app.close')}>
+        <button className="btn btn-icon" onClick={close} aria-label={t('app.close')}>
           <Icon name="close" />
         </button>
         <div className="wizard-heading">
@@ -875,9 +924,11 @@ export function SuggestionWizard({
                   ))}
                 </div>
               )}
-              <button className="link wizard-edit-context" onClick={() => setStep('input')} disabled={busy}>
-                {t('wizard.editContext')}
-              </button>
+              {!plan && (
+                <button className="link wizard-edit-context" onClick={() => setStep('input')} disabled={busy}>
+                  {t('wizard.editContext')}
+                </button>
+              )}
             </>
           )}
         </aside>
@@ -994,11 +1045,13 @@ export function SuggestionWizard({
               {t('app.hoursShort')}
             </span>
             <span className="spacer" />
-            <button className="btn btn-ghost" onClick={discard} disabled={busy}>
-              {t('wizard.discard')}
-            </button>
-            <button className="btn btn-lg" onClick={() => setStep('input')} disabled={busy}>
-              {t('app.back')}
+            {!plan && (
+              <button className="btn btn-ghost" onClick={discard} disabled={busy}>
+                {t('wizard.discard')}
+              </button>
+            )}
+            <button className="btn btn-lg" onClick={plan ? close : () => setStep('input')} disabled={busy}>
+              {t(plan ? 'assistant.backToChat' : 'app.back')}
             </button>
             <button
               className="btn btn-primary btn-lg"

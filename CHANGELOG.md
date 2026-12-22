@@ -10,6 +10,40 @@ workflow picks the section whose version matches the one being published; a
 push with no matching section falls back to GitHub's auto-generated notes.
 Write for users, not for the commit log — see the `release` skill.
 
+## 1.0.16 — 2026-12-22
+
+- **An assistant you can talk to.** The panel beside the calendar has a new
+  "Assistant" tab. Ask "how much have I logged this month on APP-103?" and get
+  the total with a day-by-day breakdown, or say "log my leave until the end of
+  the month" and get a plan that skips weekends, holidays and days already
+  full. Nothing is written to Tempo until you approve it, and one click undoes
+  it afterwards.
+- **The assistant knows your repositories.** Say "log yesterday and today" and
+  it works out the issues, the split of hours and the descriptions from your
+  commits and uncommitted changes. Ask what a commit changed, where something
+  lives in the code, or for stand-up notes, and it goes and looks, showing what
+  it checked. It can only read, and files such as `.env` stay out of it. Reading
+  code and diffs needs "Let the model look into the repositories" in Settings;
+  it can also search Jira for issues you have not used yet.
+- **Adjust a plan before logging it.** "Edit" under the assistant's plan opens it
+  on the usual review screen, where you can change hours, issues, descriptions
+  and custom fields, then log it or go back to the chat with your changes. The
+  assistant also fills in your custom fields, following their instructions.
+- **Tell the assistant how to behave.** Settings has a new "Instructions for
+  the assistant" field for its tone and your habits, such as which issue your
+  stand-ups go to. Entries it proposes also follow "Your rules for every entry".
+- **Point at days instead of typing them.** While you write to the assistant,
+  click a day in the calendar to put it in the message, or drag across several
+  for a range. Typing "@" offers dates, a pop-up calendar, your recent issues
+  and projects; "@24.12" and "@23-31.12" work too.
+- **A stuck connection no longer hangs the app.** Reading from Jira and Tempo
+  gives up after 15 seconds and tries once more, instead of waiting for
+  minutes.
+- **Polish public holidays.** A new setting decides whether they count as days
+  off for the assistant. It is on by default when the app is in Polish.
+- **Filtering by a full issue key shows only that issue.** APP-10 no longer
+  also matches APP-103.
+
 ## 1.0.13 — 2026-12-18
 
 - **Describe your day in one sentence.** Auto mode in "New entries" has a new

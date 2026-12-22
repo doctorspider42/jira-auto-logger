@@ -105,8 +105,12 @@ pub struct ClaudeCli {
     pub cli_path: String,
     pub model: String,
     pub enable_thinking: bool,
-    /// Repositories the model may read with git; empty = no tools at all.
+    /// Repositories the model may read with git.
     pub git_repos: Vec<String>,
+    /// Leaves the model no tools whatsoever, whatever the user's own Claude
+    /// settings allow, and keeps CLAUDE.md files out: they are written for
+    /// coding sessions, and their rules on tone would end up in the answers.
+    pub closed: bool,
 }
 
 /// Read-only git subcommands the model may run. Anything else - and every
@@ -133,6 +137,9 @@ impl LlmProvider for ClaudeCli {
         if !self.model.is_empty() {
             args.extend(["--model".into(), self.model.clone()]);
         }
+        if self.closed {
+            args.extend(["--tools".into(), String::new(), "--strict-mcp-config".into()]);
+        }
         if !self.git_repos.is_empty() {
             args.push("--allowedTools".into());
             args.extend(GIT_READ_TOOLS.iter().map(|t| t.to_string()));
@@ -144,9 +151,15 @@ impl LlmProvider for ClaudeCli {
             }
         }
         // A zero thinking budget turns extended thinking off entirely.
-        let env: &[(&str, &str)] = if self.enable_thinking { &[] } else { &[("MAX_THINKING_TOKENS", "0")] };
+        let mut env = Vec::new();
+        if !self.enable_thinking {
+            env.push(("MAX_THINKING_TOKENS", "0"));
+        }
+        if self.closed {
+            env.push(("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1"));
+        }
         let options = CliOptions {
-            env,
+            env: &env,
             // The first repo is the working directory, so `git log` there needs no `cd`.
             cwd: self.git_repos.first().map(String::as_str),
             timeout: (!self.git_repos.is_empty()).then(|| Duration::from_secs(420)),

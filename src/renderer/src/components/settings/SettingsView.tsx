@@ -769,19 +769,15 @@ export function SettingsView(): JSX.Element {
                   {t('settings.enableThinking')}
                 </label>
                 <HelpTip label={t('settings.enableThinking')}>{t('settings.enableThinkingHint')}</HelpTip>
-                {backend === 'claude-cli' && (
-                  <>
-                    <label className="switch">
-                      <input
-                        type="checkbox"
-                        checked={draft.llm.gitTools}
-                        onChange={(e) => patchSection('llm', { gitTools: e.target.checked })}
-                      />
-                      {t('settings.gitTools')}
-                    </label>
-                    <HelpTip label={t('settings.gitTools')}>{t('settings.gitToolsHint')}</HelpTip>
-                  </>
-                )}
+                <label className="switch">
+                  <input
+                    type="checkbox"
+                    checked={draft.llm.gitTools}
+                    onChange={(e) => patchSection('llm', { gitTools: e.target.checked })}
+                  />
+                  {t('settings.gitTools')}
+                </label>
+                <HelpTip label={t('settings.gitTools')}>{t('settings.gitToolsHint')}</HelpTip>
                 <span className="spacer" />
                 {backend === 'claude-cli' && (
                   <button className="link" onClick={() => void window.api.llm.startClaudeLogin()}>
@@ -877,6 +873,19 @@ export function SettingsView(): JSX.Element {
               onChange={(e) => patchSection('llm', { additionalInstructions: e.target.value })}
             />
           </label>
+          <label className="settings-row settings-row-column">
+            <span className="settings-row-label">
+              {t('settings.assistantInstructions')}
+              <HelpTip label={t('settings.assistantInstructions')}>{t('settings.assistantInstructionsHint')}</HelpTip>
+            </span>
+            <textarea
+              rows={3}
+              value={draft.llm.assistantInstructions}
+              placeholder={t('settings.assistantInstructionsPlaceholder')}
+              spellCheck={false}
+              onChange={(e) => patchSection('llm', { assistantInstructions: e.target.value })}
+            />
+          </label>
         </div>
       </>
     )
@@ -960,6 +969,12 @@ export function SettingsView(): JSX.Element {
           </span>
         </div>
         {toggleRow(t('settings.showWeekends'), draft.showWeekends, (value) => patch({ showWeekends: value }))}
+        {toggleRow(
+          t('settings.polishHolidays'),
+          draft.holidays === 'pl',
+          (value) => patch({ holidays: value ? 'pl' : 'none' }),
+          t('settings.polishHolidaysHint')
+        )}
       </div>
     </>
   )

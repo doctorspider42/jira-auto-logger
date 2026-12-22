@@ -1,17 +1,24 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { addDays, format, isSameMonth, isToday, startOfMonth } from 'date-fns'
+import { AssistantPanel } from '@/components/assistant/AssistantPanel'
+import type { ComposerHandle, IssueOption } from '@/components/assistant/Composer'
+import type { AppError, ProjectSuggestions } from '@shared/domain'
+import { mentionedDays } from '@/components/assistant/mentions'
+import { planToGroups } from '@/components/assistant/planGroups'
 import { ErrorBanner } from '@/components/common/ErrorBanner'
 import { HelpTip } from '@/components/common/HelpTip'
 import { NewIssuePanel, type IssueTarget } from '@/components/issues/NewIssuePanel'
 import { Icon } from '@/components/common/Icon'
 import { SuggestionWizard } from '@/components/wizard/SuggestionWizard'
 import { findDraft, useAppStore } from '@/store/appStore'
+import { useAssistantStore } from '@/store/assistantStore'
 import { dateLocale, formatHours, toIsoDate } from '@/utils/format'
 import { jiraIssueUrl, openExternal } from '@/utils/external'
 import { DayInspector, DayInspectorStrip } from './DayInspector'
 import { DayView } from './DayView'
 import { EntryEditor } from './EntryEditor'
+import { ghostsByDate } from './ghosts'
 import { MonthDayEntries } from './MonthDayEntries'
 import { MonthSummary } from './MonthSummary'
 import { useCalendar, type CalendarEntry } from './useCalendar'
@@ -30,6 +37,8 @@ export function CalendarView(): JSX.Element {
   const locale = dateLocale(language)
   const [wizardDates, setWizardDates] = useState<string[] | null>(null)
   const [wizardAutoStart, setWizardAutoStart] = useState(false)
+  /** The assistant's plan open on the review screen. */
+  const [reviewed, setReviewed] = useState<{ messageId: number; dates: string[]; groups: ProjectSuggestions[] } | null>(null)
   const [editing, setEditing] = useState<CalendarEntry | null>(null)
   const [taskFilter, setTaskFilter] = useState('')
   const drafts = useAppStore((s) => s.drafts)
@@ -50,7 +59,27 @@ export function CalendarView(): JSX.Element {
       ),
     [drafts]
   )
-  const calendar = useCalendar()
+  // The day panel can fold into a strip, like a side bar; remembered per machine.
+  const [panelCollapsed, setPanelCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(PANEL_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  // While the chat is on screen the calendar writes into it: clicking a day
+  // or dragging across several mentions them instead of selecting them.
+  const assistant = useAssistantStore()
+  const chatting = assistant.open && !panelCollapsed
+  const composerRef = useRef<ComposerHandle>(null)
+  const calendar = useCalendar(
+    chatting
+      ? (dates) => composerRef.current?.insert({ kind: 'dates', from: dates[0], to: dates[dates.length - 1] })
+      : undefined
+  )
+  const ghosts = useMemo(() => ghostsByDate(assistant.messages, config), [assistant.messages, config])
+  const mentioned = useMemo(() => mentionedDays(assistant.parts), [assistant.parts])
+  const highlighted = chatting ? new Set([...mentioned, ...(calendar.dragged ?? [])]) : calendar.selected
   const [newIssueOpen, setNewIssueOpen] = useState(false)
   // In a narrow window the task filter is an icon that opens a row under the
   // toolbar; Ctrl+K opens and focuses it at any width.
@@ -103,14 +132,6 @@ export function CalendarView(): JSX.Element {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
-  // The day panel can fold into a strip, like a side bar; remembered per machine.
-  const [panelCollapsed, setPanelCollapsed] = useState(() => {
-    try {
-      return localStorage.getItem(PANEL_KEY) === '1'
-    } catch {
-      return false
-    }
-  })
   const togglePanel = useCallback(() => {
     setPanelCollapsed((current) => {
       try {
@@ -161,11 +182,25 @@ export function CalendarView(): JSX.Element {
     return [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key))
   }, [loadedEntries])
 
+  /** Issues for the assistant's "@" list, most recently logged first. */
+  const recentIssues = useMemo<IssueOption[]>(() => {
+    const byKey = new Map<string, IssueOption>()
+    for (const entry of [...loadedEntries].sort((a, b) => b.startDate.localeCompare(a.startDate))) {
+      if (!byKey.has(entry.issueKey)) byKey.set(entry.issueKey, { key: entry.issueKey, summary: entry.issueSummary })
+    }
+    return [...byKey.values()]
+  }, [loadedEntries])
+
   const filterKey = taskFilter.trim().toUpperCase()
   const filterActive = filterKey.length > 0
+  // A complete key means that issue alone: APP-10 is not APP-103.
+  const filterExact = taskOptions.some((option) => option.key.toUpperCase() === filterKey)
   const matchEntry = useCallback(
-    (entry: CalendarEntry): boolean => entry.issueKey.toUpperCase().includes(filterKey),
-    [filterKey]
+    (entry: CalendarEntry): boolean => {
+      const key = entry.issueKey.toUpperCase()
+      return filterExact ? key === filterKey : key.includes(filterKey)
+    },
+    [filterKey, filterExact]
   )
   // The total is scoped to what's on screen: the focused day in the day view,
   // its week in the week view, the whole month in the month view.
@@ -279,6 +314,32 @@ export function CalendarView(): JSX.Element {
   const step = (offset: number): void =>
     isDayView ? calendar.goToDay(offset) : isWeekView ? calendar.goToWeek(offset) : calendar.goToMonth(offset)
   const dayTarget = config.workingHoursPerDay * 3600
+  const monthPrefix = format(calendar.month, 'yyyy-MM')
+  const waitingHours = [...ghosts.values()]
+    .flat()
+    .filter((ghost) => ghost.date.startsWith(monthPrefix))
+    .reduce((sum, ghost) => sum + ghost.hours, 0)
+  const planBusy = assistant.messages.some((m) => m.role === 'assistant' && (m.status === 'saving' || m.status === 'undoing'))
+
+  const waitingGroups = (messageId: number): ProjectSuggestions[] => {
+    const message = useAssistantStore.getState().messages.find((m) => m.id === messageId)
+    if (message?.role !== 'assistant') return []
+    return planToGroups(message.plan.filter((e) => e.worklogId === null), config, message.reply.model)
+  }
+
+  const reviewPlan = (messageId: number): void => {
+    const groups = waitingGroups(messageId)
+    const dates = [...new Set(groups.flatMap((g) => g.suggestions.map((s) => s.date)))].sort()
+    if (dates.length > 0) setReviewed({ messageId, dates, groups })
+  }
+
+  const logReviewed = async (messageId: number, groups: ProjectSuggestions[]): Promise<{ error: AppError | null; groups: ProjectSuggestions[] }> => {
+    assistant.edit(messageId, groups)
+    await assistant.accept(messageId)
+    calendar.reload()
+    const message = useAssistantStore.getState().messages.find((m) => m.id === messageId)
+    return { error: message?.role === 'assistant' ? message.error : null, groups: waitingGroups(messageId) }
+  }
 
   const onWizardDone = (): void => {
     setWizardDates(null)
@@ -455,6 +516,7 @@ export function CalendarView(): JSX.Element {
           month={calendar.month}
           days={calendar.days}
           worklogsByDate={calendar.worklogsByDate}
+          waitingHours={waitingHours}
           loading={calendar.loading}
           onToggleConnection={toggleConnection}
           onFillMissing={openWizard}
@@ -475,12 +537,14 @@ export function CalendarView(): JSX.Element {
           <WeekView
             days={weekDays}
             worklogsByDate={calendar.worklogsByDate}
-            selected={calendar.selected}
+            ghosts={ghosts}
+            selected={highlighted}
             draftDates={draftDates}
             dayTarget={dayTarget}
             loading={calendar.loading}
             onDayMouseDown={calendar.onDayMouseDown}
             onDayMouseEnter={calendar.onDayMouseEnter}
+            picking={chatting}
             onAddEntries={openWizard}
             onEditEntry={setEditing}
             matchEntry={entryMatcher}
@@ -547,12 +611,18 @@ export function CalendarView(): JSX.Element {
                   }
                   const iso = toIsoDate(day)
                   const worklogs = calendar.worklogsByDate.get(iso) ?? []
+                  const proposed = ghosts.get(iso) ?? []
                   const totalSeconds = worklogs.reduce((sum, w) => sum + w.timeSpentSeconds, 0)
                   const weekend = isWeekendDay(day)
                   const past = day < new Date() && !isToday(day)
                   // Unknown until the month has loaded - an empty day is not a missing one yet.
                   const missing =
-                    !calendar.loading && isSameMonth(day, calendar.month) && !weekend && past && worklogs.length === 0
+                    !calendar.loading &&
+                    isSameMonth(day, calendar.month) &&
+                    !weekend &&
+                    past &&
+                    worklogs.length === 0 &&
+                    proposed.length === 0
                   // A day logged to two Jiras is two full days of work, not an overrun.
                   const jiras = new Set(worklogs.map((w) => w.connectionId)).size
                   const target = dayTarget * Math.max(1, jiras)
@@ -562,7 +632,7 @@ export function CalendarView(): JSX.Element {
                     !isSameMonth(day, calendar.month) && 'outside',
                     weekend && 'weekend',
                     isToday(day) && 'today',
-                    calendar.selected.has(iso) && 'selected'
+                    highlighted.has(iso) && 'selected'
                   ]
                     .filter(Boolean)
                     .join(' ')
@@ -572,11 +642,16 @@ export function CalendarView(): JSX.Element {
                       key={iso}
                       className={classes}
                       role="gridcell"
-                      aria-selected={calendar.selected.has(iso)}
+                      aria-selected={highlighted.has(iso)}
                       aria-label={`${format(day, 'PPPP', { locale })}, ${formatHours(totalSeconds)} ${t('app.hoursShort')}`}
-                      onMouseDown={(e) => e.button === 0 && calendar.onDayMouseDown(day)}
+                      onMouseDown={(e) => {
+                        if (e.button !== 0) return
+                        // The message field keeps the caret while days are picked for it.
+                        if (chatting) e.preventDefault()
+                        calendar.onDayMouseDown(day)
+                      }}
                       onMouseEnter={() => calendar.onDayMouseEnter(day)}
-                      onDoubleClick={() => openWizard([iso])}
+                      onDoubleClick={() => !chatting && openWizard([iso])}
                     >
                       <div className="calendar-day-head">
                         <span className="calendar-day-number">{day.getDate()}</span>
@@ -596,6 +671,7 @@ export function CalendarView(): JSX.Element {
                       </div>
                       <MonthDayEntries
                         entries={worklogs}
+                        ghosts={proposed}
                         onEditEntry={setEditing}
                         onShowMore={() => calendar.openDay(day)}
                         matchEntry={entryMatcher}
@@ -628,22 +704,72 @@ export function CalendarView(): JSX.Element {
             onExpand={togglePanel}
           />
         ) : (
-          <DayInspector
-            config={config}
-            dates={panelDates}
-            worklogsByDate={calendar.worklogsByDate}
-            draftDates={draftDates}
-            onSuggest={openWizard}
-            onOpenDay={calendar.openDay}
-            onEditEntry={setEditing}
-            onClearSelection={calendar.clearSelection}
-            onSelectDay={calendar.selectDay}
-            onLogged={calendar.reload}
-          />
+          <aside className={`inspector side-panel ${chatting ? 'chat' : ''}`} aria-label={t('assistant.panelLabel')}>
+            <div className="side-panel-head">
+              <div className="segmented" role="group" aria-label={t('assistant.panelLabel')}>
+                <button className={chatting ? '' : 'active'} aria-pressed={!chatting} onClick={() => assistant.setOpen(false)}>
+                  {t('assistant.tabDay')}
+                </button>
+                <button className={chatting ? 'active' : ''} aria-pressed={chatting} onClick={() => assistant.setOpen(true)}>
+                  <Icon name="sparkle" size={14} />
+                  {t('assistant.tabAssistant')}
+                </button>
+              </div>
+              <span className="spacer" />
+              {chatting && assistant.messages.length > 0 && (
+                <button className="btn btn-ghost btn-sm" disabled={planBusy} onClick={assistant.reset}>
+                  {t('assistant.newChat')}
+                </button>
+              )}
+            </div>
+            {chatting ? (
+              <AssistantPanel
+                ref={composerRef}
+                issues={recentIssues}
+                picksDays={!isDayView}
+                taskFilter={taskFilter}
+                onShowInCalendar={(target) => {
+                  setTaskFilter(target?.issueKey ?? '')
+                  if (target) calendar.showMonth(isoDay(target.date))
+                }}
+                onEdit={reviewPlan}
+                onChanged={calendar.reload}
+              />
+            ) : (
+              <DayInspector
+                config={config}
+                dates={panelDates}
+                worklogsByDate={calendar.worklogsByDate}
+                draftDates={draftDates}
+                onSuggest={openWizard}
+                onOpenDay={calendar.openDay}
+                onEditEntry={setEditing}
+                onClearSelection={calendar.clearSelection}
+                onSelectDay={calendar.selectDay}
+                onLogged={calendar.reload}
+              />
+            )}
+          </aside>
         )}
       </div>
 
-      {wizardDates && (
+      {reviewed && (
+        <SuggestionWizard
+          key={`plan-${reviewed.messageId}`}
+          dates={reviewed.dates}
+          plan={{
+            groups: reviewed.groups,
+            onLeave: (groups) => assistant.edit(reviewed.messageId, groups),
+            onSubmit: (groups) => logReviewed(reviewed.messageId, groups)
+          }}
+          loggedByDate={calendar.worklogsByDate}
+          onClose={() => setReviewed(null)}
+          onDone={() => setReviewed(null)}
+        />
+      )}
+
+      {/* A scheduled run waits until the plan is dealt with. */}
+      {wizardDates && !reviewed && (
         <SuggestionWizard
           key={`${wizardDates.join(',')}:${wizardAutoStart ? 'auto' : 'manual'}`}
           dates={wizardDates}

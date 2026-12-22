@@ -3,6 +3,7 @@
 
 use crate::domain::{AttrValue, Attribute, JiraIssue, NewWorklog, TempoConfig, TempoWorkAttribute, Worklog};
 use crate::error::{AppError, AppResult, ErrorCode};
+use crate::services::http::send_read;
 use crate::services::jira::{url_encode, JiraApi};
 use async_trait::async_trait;
 use regex::Regex;
@@ -96,6 +97,7 @@ impl TempoClient {
         if token.is_empty() {
             return Err(AppError::new(ErrorCode::ConfigInvalid, "Tempo API token is not configured"));
         }
+        let reads = method == Method::GET;
         let mut request = self
             .http
             .request(method, url)
@@ -104,9 +106,7 @@ impl TempoClient {
         if let Some(body) = body {
             request = request.json(&body);
         }
-        let response = request
-            .send()
-            .await
+        let response = if reads { send_read(request).await } else { request.send().await }
             .map_err(|e| AppError::with_details(ErrorCode::TempoUnreachable, "Cannot reach Tempo", e.to_string()))?;
         let status = response.status().as_u16();
         if status == 401 || status == 403 {

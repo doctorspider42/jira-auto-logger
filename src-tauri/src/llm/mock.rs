@@ -20,6 +20,9 @@ impl LlmProvider for MockLlm {
 }
 
 fn respond(prompt: &str) -> String {
+    if prompt.contains("You are the assistant built into") {
+        return assist(prompt);
+    }
     if prompt.contains("ONLY a JSON object") {
         return regenerate(prompt);
     }
@@ -145,6 +148,91 @@ fn plan_brief(prompt: &str) -> String {
         })
         .collect();
     Value::Array(rows).to_string()
+}
+
+/// Assistant: "log"/"zaloguj" becomes a plan (leave goes to the issue whose
+/// summary mentions it), "how much"/"ile" a question about hours. Mentions and
+/// `N h` are read from the message; anything else gets a canned answer.
+fn assist(prompt: &str) -> String {
+    let Some(input) = prompt
+        .lines()
+        .map(str::trim)
+        .find(|l| l.starts_with('{') && l.contains("\"weekday\""))
+        .and_then(|l| serde_json::from_str::<Value>(l).ok())
+    else {
+        return "{}".into();
+    };
+    let message = input["message"].as_str().unwrap_or_default();
+    let low = message.to_lowercase();
+    let today = input["today"].as_str().unwrap_or_default();
+    let month_end = chrono::NaiveDate::parse_from_str(today, "%Y-%m-%d")
+        .ok()
+        .and_then(|d| chrono::Datelike::with_day(&d, 1))
+        .and_then(|d| d.checked_add_months(chrono::Months::new(1)))
+        .map(|d| (d - chrono::Duration::days(1)).format("%Y-%m-%d").to_string())
+        .unwrap_or_default();
+    let find = |pattern: &str| regex::Regex::new(pattern).unwrap().captures(message).map(|c| c.iter().skip(1).flatten().map(|m| m.as_str().to_string()).collect::<Vec<_>>());
+    let period = find(r"@(\d{4}-\d\d-\d\d)(?:\.\.(\d{4}-\d\d-\d\d))?").map(|d| (d[0].clone(), d.last().unwrap().clone()));
+    let mut key = find(r"([A-Z][A-Z0-9]+-\d+)").map(|k| k[0].clone());
+    let project = find(r"@project:(\S+)").map(|p| p[0].clone());
+    if ["zaloguj", "log ", "dodaj"].iter().any(|w| low.contains(w)) && !low.contains("ile ") {
+        if low.contains("commit") {
+            return log_commits(prompt, &input, period.unwrap_or((today.to_string(), today.to_string())));
+        }
+        let leave = ["urlop", "leave", "vacation"].iter().any(|w| low.contains(w));
+        if leave && key.is_none() {
+            key = input["issues"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|i| i["summary"].as_str().unwrap_or_default().to_lowercase().contains("leave"))
+                .and_then(|i| i["key"].as_str())
+                .map(String::from);
+        }
+        let Some(key) = key else {
+            return json!({ "action": "answer", "text": "Which issue should I log this to? Type @ to pick one." }).to_string();
+        };
+        let rest = ["do końca", "until the end", "rest of"].iter().any(|w| low.contains(w));
+        let start = if input["worklogs"][today].is_null() { today.to_string() } else { crate::activity::shift_date(today, 1) };
+        let (from, to) = period.unwrap_or(if rest { (start, month_end) } else { (today.to_string(), today.to_string()) });
+        let hours = find(r"(\d+(?:[.,]\d+)?)\s*h").and_then(|h| h[0].replace(',', ".").parse::<f64>().ok());
+        return json!({ "action": "log", "text": "Here is what I would log. Does it look right?",
+            "items": [{ "issueKey": key, "from": from, "to": to, "hours": hours, "description": if leave { "Vacation" } else { "" } }] })
+        .to_string();
+    }
+    if ["ile ", "how much", "how many", "godzin"].iter().any(|w| low.contains(w)) {
+        let (from, to) = period.unwrap_or((format!("{}-01", &today[..7]), month_end));
+        return json!({ "action": "hours", "text": "Here is what is logged:", "from": from, "to": to,
+            "issueKeys": key.into_iter().collect::<Vec<_>>(), "projectIds": project.into_iter().collect::<Vec<_>>() })
+        .to_string();
+    }
+    json!({ "action": "answer", "text": "I am the mock assistant: ask how much you logged, or tell me to log time." }).to_string()
+}
+
+/// Logs each date to the issue its last commit names, after pretending to
+/// read that commit.
+fn log_commits(prompt: &str, input: &Value, (from, to): (String, String)) -> String {
+    let (mut looks, mut items) = (Vec::new(), Vec::new());
+    let ticked: Map<String, Value> =
+        input["customFields"].as_array().into_iter().flatten().filter(|f| f["type"] == "boolean").map(|f| (f["key"].as_str().unwrap_or_default().into(), json!(true))).collect();
+    for (date, commits) in input["commits"].as_object().into_iter().flatten().filter(|(d, _)| **d >= from && **d <= to) {
+        let key = regex::Regex::new(r"[A-Z][A-Z0-9]+-\d+").unwrap();
+        for commit in commits.as_array().into_iter().flatten().rev() {
+            let subject = commit[4].as_str().unwrap_or_default();
+            if let Some(found) = key.find(subject) {
+                looks.push(json!({ "op": "show", "repo": commit[1], "commit": commit[3].as_str().unwrap_or_default().replace("mock", "") }));
+                items.push(json!({ "issueKey": found.as_str(), "dates": [date], "hours": null, "description": subject[found.end()..].trim_start_matches([':', ' ']), "customFields": ticked }));
+                break;
+            }
+        }
+    }
+    if items.is_empty() {
+        return json!({ "action": "answer", "text": "There are no commits on those days." }).to_string();
+    }
+    if !prompt.contains("\nLOOKED UP SO FAR") {
+        return json!({ "action": "look", "looks": looks }).to_string();
+    }
+    json!({ "action": "log", "text": "This is what your commits show. Does it look right?", "items": items }).to_string()
 }
 
 /// Regenerate answer: moves the entry to an issue key named in the change

@@ -10,6 +10,8 @@ interface Props {
   month: Date
   days: Date[]
   worklogsByDate: Map<string, CalendarEntry[]>
+  /** Hours the assistant proposes for this month, waiting for a decision. */
+  waitingHours: number
   /** While the month loads, empty days are not counted as missing. */
   loading: boolean
   onToggleConnection: (id: string) => void
@@ -23,7 +25,7 @@ const isWorkday = (d: Date): boolean => d.getDay() !== 0 && d.getDay() !== 6
  * one-click way to fill them) and the hours carrying each calendar-marked
  * custom field, e.g. overtime.
  */
-export function MonthSummary({ config, month, days, worklogsByDate, loading, onToggleConnection, onFillMissing }: Props): JSX.Element {
+export function MonthSummary({ config, month, days, worklogsByDate, waitingHours, loading, onToggleConnection, onFillMissing }: Props): JSX.Element {
   const { t } = useTranslation()
   const summary = useMemo(() => {
     const today = startOfDay(new Date())
@@ -62,6 +64,18 @@ export function MonthSummary({ config, month, days, worklogsByDate, loading, onT
         </span>
         <span className="muted">{t('calendar.loggedIn', { month: monthName })}</span>
       </div>
+      {waitingHours > 0 && (
+        <div className="month-summary-stat">
+          <span className="dot" style={{ background: 'var(--accent)' }} />
+          <span>
+            <b className="mono">
+              +{formatHours(waitingHours * 3600)}
+              {t('app.hoursShort')}
+            </b>{' '}
+            <span className="muted">{t('assistant.waiting')}</span>
+          </span>
+        </div>
+      )}
       {summary.missing.length > 0 && (
         <div className="month-summary-stat">
           <span className="dot dot-danger" />

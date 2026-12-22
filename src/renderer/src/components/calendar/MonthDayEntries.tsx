@@ -1,10 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatHours } from '@/utils/format'
+import type { Ghost } from './ghosts'
 import type { CalendarEntry } from './useCalendar'
 
 interface Props {
   entries: CalendarEntry[]
+  /** Entries the assistant proposes for this day, not in Tempo yet. */
+  ghosts?: Ghost[]
   onEditEntry: (entry: CalendarEntry) => void
   /** Open the day view so the hidden entries become reachable. */
   onShowMore: () => void
@@ -50,18 +53,36 @@ function useVisibleCount(ref: React.RefObject<HTMLElement>, total: number): numb
 
 export function MonthDayEntries({
   entries,
+  ghosts = [],
   onEditEntry,
   onShowMore,
   matchEntry
 }: Props): JSX.Element {
   const { t } = useTranslation()
   const ref = useRef<HTMLDivElement>(null)
-  const visible = useVisibleCount(ref, entries.length)
-  const hidden = entries.length - visible
+  const total = ghosts.length + entries.length
+  const visible = useVisibleCount(ref, total)
+  const hidden = total - visible
 
   return (
     <div className="calendar-day-entries" ref={ref}>
-      {entries.slice(0, visible).map((worklog) => (
+      {/* Proposals first: they are what the user is deciding on. */}
+      {ghosts.slice(0, visible).map((ghost) => (
+        <div
+          key={`ghost-${ghost.id}`}
+          className="calendar-entry ghost"
+          style={ghost.color ? ({ '--entry-color': ghost.color } as React.CSSProperties) : undefined}
+          title={`${ghost.issueKey} ${ghost.issueSummary}\n${ghost.description}\n— ${t('assistant.waiting')}`}
+        >
+          <span className="calendar-entry-dot" aria-hidden />
+          <span className="calendar-entry-key mono">{ghost.issueKey}</span>
+          <span className="calendar-entry-hours mono">
+            {formatHours(ghost.hours * 3600)}
+            {t('app.hoursShort')}
+          </span>
+        </div>
+      ))}
+      {entries.slice(0, Math.max(0, visible - ghosts.length)).map((worklog) => (
         <div
           key={`${worklog.connectionId}-${worklog.tempoWorklogId}`}
           className={`calendar-entry ${matchEntry ? (matchEntry(worklog) ? 'matched' : 'dimmed') : ''}`}

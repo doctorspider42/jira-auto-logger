@@ -13,7 +13,10 @@ use serde_json::json;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Instant;
-use tauri::State;
+use tauri::{Emitter, State};
+
+/// Raised for every look-up the assistant makes while it works on an answer.
+pub const ASSISTANT_STEP_EVENT: &str = "llm:assistantStep";
 
 pub struct AppState {
     pub config: Arc<ConfigService>,
@@ -240,6 +243,28 @@ pub async fn llm_preview_prompt(request: SuggestionRequest, state: State<'_, App
 pub async fn llm_plan_brief(request: BriefPlanRequest, state: State<'_, AppState>) -> Result<Envelope<BriefPlanResult>, ()> {
     let llm = state.llm.clone();
     Ok(to_result("llm:planBrief", async move { llm.plan_brief(&request).await }).await)
+}
+
+#[tauri::command]
+pub async fn llm_ask_assistant(request: AssistantRequest, state: State<'_, AppState>, app: tauri::AppHandle) -> Result<Envelope<AssistantReply>, ()> {
+    let llm = state.llm.clone();
+    Ok(to_result("llm:askAssistant", async move {
+        let on_step = |step: &AssistantStep| {
+            let _ = app.emit(ASSISTANT_STEP_EVENT, step);
+        };
+        llm.ask_assistant(&request, &on_step).await
+    })
+    .await)
+}
+
+#[tauri::command]
+pub async fn llm_cancel_assistant(state: State<'_, AppState>) -> Result<Envelope<()>, ()> {
+    let llm = state.llm.clone();
+    Ok(to_result("llm:cancelAssistant", async move {
+        llm.cancel_assistant();
+        Ok(())
+    })
+    .await)
 }
 
 #[tauri::command]

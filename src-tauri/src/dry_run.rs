@@ -101,3 +101,30 @@ async fn dry_run_jira_activity_probe() {
         println!("{} keys {:?} account ok {} -> {:?}", connection.name, keys, account.is_ok(), found.map_err(|e| format!("{}: {:?}", e.message, e.details)));
     }
 }
+
+/// The assistant end to end, printing the reply. Reads Jira, Tempo and the
+/// repositories and calls the configured LLM; writes nothing. With JAL_MOCK=1 all of it is fake.
+///
+/// ```sh
+/// JAL_ASK="Ile zalogowane w tym miesiącu?" cargo test dry_run_assistant -- --ignored --nocapture
+/// ```
+#[tokio::test]
+#[ignore]
+async fn dry_run_assistant() {
+    let config = Arc::new(ConfigService::new());
+    let http = reqwest::Client::new();
+    let connections = Arc::new(ConnectionManager::new(config.clone(), http.clone()));
+    let folders = config.clone();
+    let git: Arc<dyn crate::services::git::CommitSource> = if crate::paths::is_mock_mode() {
+        Arc::new(crate::mock::clients::MockGit)
+    } else {
+        Arc::new(crate::services::git::GitService::new(Arc::new(move || folders.get().projects.into_iter().flat_map(|p| p.git_folders).collect())))
+    };
+    let llm = LlmService::new(config, git, connections, http);
+    let message = std::env::var("JAL_ASK").expect("set JAL_ASK to the message");
+    let reply = llm.ask_assistant(&AssistantRequest { message, ..Default::default() }, &|step| println!("{step:?}")).await;
+    match reply {
+        Ok(reply) => println!("{}", serde_json::to_string_pretty(&reply).unwrap()),
+        Err(e) => panic!("{:?}: {}", e.code, e.message),
+    }
+}

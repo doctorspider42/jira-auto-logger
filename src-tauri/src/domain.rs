@@ -47,6 +47,9 @@ pub struct LlmConfig {
     pub copilot_cli_path: String,
     pub copilot_model: String,
     pub additional_instructions: String,
+    /// The user's own wishes for the assistant chat: tone, habits, usual issues.
+    #[serde(default)]
+    pub assistant_instructions: String,
     pub enable_thinking: bool,
     /// Claude CLI only: let the model run read-only git commands in the
     /// project's repositories when the commits it was given are not enough.
@@ -206,6 +209,8 @@ pub struct AppConfig {
     pub working_hours_per_day: f64,
     pub workday_start: String,
     pub show_weekends: bool,
+    /// Whose public holidays count as days off: `pl` or `none`.
+    pub holidays: String,
     pub issue_pool: IssuePoolConfig,
     pub updates: UpdateConfig,
     pub telemetry: TelemetryConfig,
@@ -418,6 +423,97 @@ pub struct BriefPlanRequest {
 pub struct BriefPlanResult {
     /// The new selection, replacing the one on screen.
     pub selections: Vec<ProjectSelection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+/// One earlier message of the assistant chat, as plain text.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AssistantTurn {
+    /// `user` or `assistant`.
+    pub role: String,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AssistantRequest {
+    /// Mentions are spelled out: @2026-12-24, @2026-12-24..2026-12-31, @ABC-12, @project:ID.
+    pub message: String,
+    pub history: Vec<AssistantTurn>,
+    /// Public holidays around today; periods skip them.
+    pub holidays: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AssistantDayHours {
+    pub date: String,
+    pub hours: f64,
+}
+
+/// Logged time in a period; no issues and no projects = everything.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AssistantHours {
+    pub from: String,
+    pub to: String,
+    pub issue_keys: Vec<String>,
+    pub project_ids: Vec<String>,
+    /// Days with matching entries, oldest first.
+    pub rows: Vec<AssistantDayHours>,
+    pub total_hours: f64,
+}
+
+/// A worklog the assistant proposes; nothing is written until confirmed.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AssistantPlanEntry {
+    pub connection_id: String,
+    pub issue_key: String,
+    pub issue_summary: String,
+    pub date: String,
+    pub hours: f64,
+    pub description: String,
+    /// Every field configured for the connection, by work-attribute key.
+    pub custom_fields: BTreeMap<String, AttrValue>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AssistantSkippedDay {
+    pub date: String,
+    /// `weekend`, `holiday` or `logged` (the day is already full).
+    pub reason: String,
+}
+
+/// One thing the assistant looked up before answering.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AssistantStep {
+    /// `log`, `show`, `diff`, `files`, `read`, `grep`, `issues` or `worklogs`.
+    pub kind: String,
+    /// Repository name; empty for Jira and Tempo.
+    pub repo: String,
+    /// A commit, a path, a searched text, or a `from..to` period.
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AssistantReply {
+    /// `text`, `hours` or `plan`.
+    pub kind: String,
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hours: Option<AssistantHours>,
+    pub entries: Vec<AssistantPlanEntry>,
+    pub skipped: Vec<AssistantSkippedDay>,
+    /// Keys the request named that no connected Jira has.
+    pub unknown_issues: Vec<String>,
+    /// What was looked up on the way, in order.
+    pub steps: Vec<AssistantStep>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
 }

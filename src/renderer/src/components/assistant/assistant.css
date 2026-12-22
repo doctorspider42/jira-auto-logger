@@ -1,0 +1,604 @@
+/* ---------- Side panel: the day and the assistant share one card ---------- */
+
+.side-panel.inspector {
+  flex-basis: 344px;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.side-panel-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.side-panel-head .segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.side-panel-head .btn {
+  white-space: nowrap;
+}
+
+.inspector-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px;
+}
+
+/* A conversation needs room even beside a short week. */
+.side-panel.chat {
+  min-height: 460px;
+}
+
+/* ---------- Conversation ---------- */
+
+.assistant-log {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  font-size: 13.5px;
+  user-select: text;
+}
+
+.assistant-log p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.assistant-waiting .funny-loader {
+  margin-bottom: 8px;
+}
+
+.assistant-steps {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.assistant-steps summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.assistant-steps summary:hover {
+  color: var(--ink);
+}
+
+ul.assistant-steps,
+.assistant-steps ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 0 0 2px;
+  list-style: none;
+}
+
+ul.assistant-steps {
+  margin-bottom: 8px;
+}
+
+.assistant-steps ul {
+  margin: 6px 0 0;
+}
+
+.assistant-steps li {
+  overflow-wrap: anywhere;
+}
+
+.assistant-waiting-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.assistant-log .banner {
+  margin: 0;
+}
+
+.assistant-empty {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.assistant-empty h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.25;
+}
+
+.assistant-empty p {
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.assistant-suggestion {
+  min-height: 42px;
+  padding: 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: left;
+  cursor: pointer;
+}
+
+.assistant-suggestion:hover {
+  background: var(--hover);
+}
+
+.assistant-message {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.assistant-bubble {
+  align-self: flex-end;
+  max-width: 88%;
+  padding: 9px 12px;
+  border-radius: var(--radius-control);
+  background: var(--hover);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.mention {
+  padding: 2px 6px;
+  border-radius: calc(var(--radius-control) - 3px);
+  background: var(--accent-soft);
+  color: color-mix(in srgb, var(--accent) 70%, var(--ink));
+  white-space: nowrap;
+}
+
+.assistant-warning {
+  color: var(--warning);
+}
+
+/* ---------- Answer: hours ---------- */
+
+.assistant-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-size: 13px;
+}
+
+.assistant-total .mono {
+  font-size: 34px;
+  line-height: 1.1;
+  font-weight: 500;
+}
+
+.assistant-rows,
+.assistant-plan ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assistant-rows li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 13px;
+}
+
+.assistant-row-day {
+  flex: 0 0 84px;
+  color: var(--muted);
+}
+
+.assistant-row-track {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line-soft);
+}
+
+.assistant-row-track span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+}
+
+.assistant-row-hours {
+  flex: 0 0 auto;
+  min-width: 46px;
+  text-align: right;
+}
+
+.assistant-show {
+  align-self: flex-start;
+}
+
+/* ---------- Answer: plan ---------- */
+
+.assistant-plan {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  font-size: 13px;
+}
+
+/* Dashed = not in Tempo yet, here and in the calendar. */
+.assistant-plan:is(.open, .saving) {
+  border: 1px dashed color-mix(in srgb, var(--accent) 60%, var(--line));
+}
+
+.assistant-plan:is(.rejected, .replaced) {
+  opacity: 0.55;
+}
+
+.assistant-plan-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.assistant-plan > div + div > .assistant-plan-head {
+  border-top: 1px solid var(--line);
+}
+
+.assistant-plan-head .mono {
+  white-space: nowrap;
+}
+
+.assistant-plan-head .muted {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-plan-head .muted:last-child:not(:nth-child(3)) {
+  flex-shrink: 0;
+  max-width: 40%;
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.assistant-plan-text {
+  padding: 0 12px 10px;
+  overflow-wrap: anywhere;
+}
+
+.assistant-plan li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 6px 0 12px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.assistant-plan li > .mono:last-child {
+  padding-right: 6px;
+}
+
+.assistant-plan-written {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  color: var(--success);
+}
+
+.assistant-plan-skipped {
+  padding: 9px 12px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.assistant-plan-skipped:not(:first-child) {
+  border-top: 1px solid var(--line-soft);
+}
+
+.assistant-plan-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.assistant-plan-actions .btn {
+  white-space: nowrap;
+}
+
+.assistant-plan-actions .btn-primary {
+  flex: 1;
+}
+
+.assistant-plan-done {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--success);
+}
+
+/* ---------- Message field ---------- */
+
+.assistant-composer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 12px 12px;
+  cursor: text;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+
+.assistant-composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+
+.assistant-draft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  max-height: 170px;
+  overflow-y: auto;
+  font-size: 13.5px;
+}
+
+.assistant-draft > span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* The box around it is the field; themes that dress every textarea would draw
+   a second one inside. */
+.assistant-composer .assistant-draft textarea,
+.assistant-composer .assistant-draft textarea:focus {
+  flex: 1 1 70px;
+  min-width: 70px;
+  min-height: 24px;
+  max-height: 140px;
+  padding: 2px 0;
+  border: 0;
+  outline: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  line-height: 20px;
+  resize: none;
+}
+
+.assistant-composer .assistant-draft textarea.own-line {
+  flex-basis: 100%;
+}
+
+.assistant-composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.assistant-composer-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.assistant-at {
+  color: var(--muted);
+  font-size: 15px;
+}
+
+/* ---------- What opens on "@" ---------- */
+
+.assistant-popover {
+  position: fixed;
+  z-index: 40;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-popup);
+}
+
+.mention-group {
+  padding: 8px 10px 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.mention-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mention-option[aria-selected='true'] {
+  background: var(--hover);
+}
+
+.mention-option > :nth-last-child(n + 2) {
+  flex-shrink: 0;
+}
+
+.mention-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.mention-detail.end {
+  text-align: right;
+}
+
+.mention-none {
+  padding: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.range-picker {
+  padding: 8px 10px;
+}
+
+.range-picker-months {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+
+.range-picker-month {
+  flex: 1 1 224px;
+  min-width: 0;
+}
+
+.range-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.range-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  row-gap: 2px;
+}
+
+.range-picker-weekdays {
+  padding: 6px 0 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.range-picker-day {
+  position: relative;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.range-picker-day.off {
+  color: var(--muted);
+}
+
+.range-picker-day.today {
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.range-picker-day.cursor {
+  background: var(--hover);
+}
+
+.range-picker-day.inside {
+  border-radius: 0;
+  background: var(--accent-soft);
+}
+
+.range-picker-day.edge {
+  border-radius: calc(var(--radius-control) - 2px);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.range-picker-dot {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+.range-picker-hint {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* ---------- Calendar beside the chat ---------- */
+
+/* An entry the assistant proposes: dashed until it is in Tempo. */
+.calendar-entry.ghost,
+.week-entry.ghost {
+  background: transparent;
+  box-shadow: none;
+  outline: 1px dashed color-mix(in srgb, var(--entry-color, var(--accent)) 70%, var(--line));
+  outline-offset: -1px;
+  cursor: inherit;
+}
+
+/* Inside the tile, which cuts off what sticks out. */
+.calendar-entry.ghost {
+  margin: 0;
+  padding: 1px 4px;
+}
+
+/* Under the calendar it has the whole row to itself. */
+@media (max-width: 1099px) {
+  .side-panel.chat {
+    max-width: none;
+    height: 560px;
+  }
+}

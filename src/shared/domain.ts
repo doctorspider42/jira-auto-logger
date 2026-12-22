@@ -55,6 +55,8 @@ export interface LlmConfig {
    * wording, house rules). The base prompt itself is baked into the app.
    */
   additionalInstructions: string
+  /** The user's own wishes for the assistant chat: tone, habits, usual issues. */
+  assistantInstructions: string
   /**
    * Model thinking/reasoning. Off = faster and cheaper. Applies to the
    * Claude CLI and OpenAI reasoning models; the Copilot CLI ignores it.
@@ -177,6 +179,8 @@ export interface AppConfig {
   workdayStart: string
   /** Show Saturday/Sunday columns in the month calendar. */
   showWeekends: boolean
+  /** Whose public holidays count as days off. */
+  holidays: 'pl' | 'none'
   /** Tuning of the existing-issue pool offered to the LLM. */
   issuePool: IssuePoolConfig
   /** Automatic-update preference. */
@@ -505,6 +509,73 @@ export interface BriefPlanRequest {
 export interface BriefPlanResult {
   /** The new selection, replacing the one on screen. */
   selections: ProjectSelection[]
+  model?: string
+}
+
+// ---------- Assistant ----------
+
+/** One earlier message of the assistant chat, as plain text. */
+export interface AssistantTurn {
+  role: 'user' | 'assistant'
+  text: string
+}
+
+export interface AssistantRequest {
+  /** Mentions are spelled out: @2026-12-24, @2026-12-24..2026-12-31, @ABC-12, @project:ID. */
+  message: string
+  history: AssistantTurn[]
+  /** Public holidays around today; periods skip them. */
+  holidays: string[]
+}
+
+/** Logged time in a period, summed from Tempo; no issues and no projects = everything. */
+export interface AssistantHours {
+  from: string
+  to: string
+  issueKeys: string[]
+  projectIds: string[]
+  /** Days with matching entries, oldest first. */
+  rows: Array<{ date: string; hours: number }>
+  totalHours: number
+}
+
+/** A worklog the assistant proposes; nothing is written until confirmed. */
+export interface AssistantPlanEntry {
+  connectionId: string
+  issueKey: string
+  issueSummary: string
+  date: string
+  hours: number
+  description: string
+  /** Every field configured for the connection, by work-attribute key. */
+  customFields: Record<string, string | boolean>
+}
+
+export interface AssistantSkippedDay {
+  date: string
+  /** `logged` = the day is already full. */
+  reason: 'weekend' | 'holiday' | 'logged'
+}
+
+/** One thing the assistant looked up before answering. */
+export interface AssistantStep {
+  kind: 'log' | 'show' | 'diff' | 'files' | 'read' | 'grep' | 'issues' | 'worklogs'
+  /** Repository name; empty for Jira and Tempo. */
+  repo: string
+  /** A commit, a path, a searched text, or a `from..to` period. */
+  detail: string
+}
+
+export interface AssistantReply {
+  kind: 'text' | 'hours' | 'plan'
+  text: string
+  hours?: AssistantHours
+  entries: AssistantPlanEntry[]
+  skipped: AssistantSkippedDay[]
+  /** Keys the request named that no connected Jira has. */
+  unknownIssues: string[]
+  /** What was looked up on the way, in order. */
+  steps: AssistantStep[]
   model?: string
 }
 

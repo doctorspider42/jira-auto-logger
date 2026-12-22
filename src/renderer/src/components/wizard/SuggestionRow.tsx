@@ -175,7 +175,10 @@ export function SuggestionRow({
           type="date"
           aria-label={t("wizard.date")}
           value={suggestion.date}
-          onChange={(e) => onChange({ ...suggestion, date: e.target.value })}
+          onChange={(e) =>
+            // Empty while a date is half typed.
+            e.target.value && onChange({ ...suggestion, date: e.target.value })
+          }
         />
         <div
           className="hours-stepper"

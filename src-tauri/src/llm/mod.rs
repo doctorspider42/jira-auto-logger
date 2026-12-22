@@ -3,6 +3,8 @@
 //! project gets its own isolated LLM pass with ONLY that target's issues,
 //! commits and notes in the context. Port of `LlmService.ts`.
 
+mod assistant;
+mod assistant_looks;
 pub mod mock;
 pub mod providers;
 
@@ -101,11 +103,13 @@ pub struct LlmService {
     git: Arc<dyn CommitSource>,
     connections: Arc<ConnectionManager>,
     http: reqwest::Client,
+    /// Wakes a running assistant question to give up.
+    assistant_stop: tokio::sync::Notify,
 }
 
 impl LlmService {
     pub fn new(config: Arc<ConfigService>, git: Arc<dyn CommitSource>, connections: Arc<ConnectionManager>, http: reqwest::Client) -> Self {
-        Self { config, git, connections, http }
+        Self { config, git, connections, http, assistant_stop: Default::default() }
     }
 
     pub async fn generate_suggestions(&self, request: &SuggestionRequest) -> AppResult<Vec<ProjectSuggestions>> {
@@ -223,7 +227,7 @@ impl LlmService {
             .replace("{{commits}}", &format_commits(&request.commits, &s.date))
             .replace("{{notes}}", if request.free_text.is_empty() { "(none)" } else { &request.free_text })
             .replace("{{hint}}", if request.hint.is_empty() { "Rewrite it to be clearer." } else { &request.hint });
-        let text = self.provider(&[]).complete(&prompt).await?.text;
+        let text = self.provider(&[], false).complete(&prompt).await?.text;
         let (description, issue_key) = parse_regenerated(&text);
         if description.is_empty() {
             return Err(AppError::new(ErrorCode::LlmBadResponse, "The model returned an empty description"));
@@ -325,7 +329,12 @@ impl LlmService {
 
     /// Adds the project name so the user knows which pass failed.
     async fn complete_for(&self, label: &str, prompt: &str, git_repos: &[String]) -> AppResult<LlmCompletion> {
-        self.provider(git_repos).complete(prompt).await.map_err(|e| AppError { message: format!("[{label}] {}", e.message), ..e })
+        self.provider(git_repos, false).complete(prompt).await.map_err(|e| AppError { message: format!("[{label}] {}", e.message), ..e })
+    }
+
+    /// Like `complete_for`, for a model that must not run anything itself.
+    async fn complete_closed(&self, label: &str, prompt: &str) -> AppResult<LlmCompletion> {
+        self.provider(&[], true).complete(prompt).await.map_err(|e| AppError { message: format!("[{label}] {}", e.message), ..e })
     }
 
     /// Commits are shared by all targets of a project - fetched once per selection.
@@ -442,13 +451,7 @@ impl LlmService {
         if !auto_fill.is_empty() {
             let fields: Vec<Value> = auto_fill
                 .iter()
-                .map(|f| {
-                    let mut field = json!({ "key": f.key, "label": clip(&f.label, 80), "type": f.field_type });
-                    if !f.instruction.trim().is_empty() {
-                        field["instruction"] = json!(clip(&f.instruction, INSTRUCTION_LIMIT));
-                    }
-                    field
-                })
+                .map(|f| field_for_prompt(f))
                 .collect();
             input.insert("customFields".into(), json!(fields));
         }
@@ -666,7 +669,7 @@ impl LlmService {
         project.git_folders.iter().map(|f| f.path.clone()).filter(|p| std::path::Path::new(p).is_dir()).collect()
     }
 
-    fn provider(&self, git_repos: &[String]) -> Box<dyn LlmProvider> {
+    fn provider(&self, git_repos: &[String], closed: bool) -> Box<dyn LlmProvider> {
         if paths::is_mock_mode() {
             return Box::new(mock::MockLlm);
         }
@@ -681,6 +684,7 @@ impl LlmService {
                 model: llm.claude_model,
                 enable_thinking: llm.enable_thinking,
                 git_repos: git_repos.to_vec(),
+                closed,
             }),
         }
     }
@@ -861,6 +865,14 @@ fn pass_label(project: &ProjectConfig, target: &ProjectTarget, connection_name: 
 /// Custom fields of the target's connection.
 fn fields_for(config: &AppConfig, target: &ProjectTarget) -> Vec<CustomFieldConfig> {
     config.custom_fields.iter().filter(|f| f.connection_id == target.connection_id).cloned().collect()
+}
+
+fn field_for_prompt(f: &CustomFieldConfig) -> Value {
+    let mut field = json!({ "key": f.key, "label": clip(&f.label, 80), "type": f.field_type });
+    if !f.instruction.trim().is_empty() {
+        field["instruction"] = json!(clip(&f.instruction, INSTRUCTION_LIMIT));
+    }
+    field
 }
 
 /// Every configured field ends up present with a value of its declared type

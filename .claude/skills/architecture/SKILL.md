@@ -20,6 +20,7 @@ Rust modules (`src-tauri/src/`):
 - `config.rs` - `ConfigService`: config JSON in the userData folder (`paths.rs`, the same folder the Electron builds used); **all shape migrations live in `migrate()`**, working on raw JSON before it is deserialized. Tokens are encrypted by `secrets.rs`, compatible with Electron's `safeStorage` (Chromium OSCrypt on Windows), so old and new builds read each other's file.
 - `services/` - `ConnectionManager` (connectionId -> cached `JiraApi`/`TempoApi` clients, or mocks; caches the accountId), `jira.rs`, `tempo.rs`, `git.rs` behind the traits `JiraApi`, `TempoApi`, `CommitSource`.
 - `llm/` - `LlmService` orchestration; providers (`ClaudeCli`, `CopilotCli`, `OpenAiApi`, mock) implement `LlmProvider` and only turn a prompt into text.
+- `llm/assistant.rs` - the assistant chat: the model returns one JSON action, all sums and plans are computed here. `llm/assistant_looks.rs` runs the look-ups it may ask for first (repositories, Jira search, older worklogs), round by round. The model never gets tools: git commands are built in `look_args` (`services/git.rs`), so a new look-up goes there and into `looks_help`.
 - `reports/` - report HTML (`html.rs`) printed to PDF by the system webview (`pdf.rs`; WebView2 on Windows, not implemented on macOS/Linux yet).
 - `auto_logger.rs`, `updates.rs` (Tauri updater + GitHub API), `telemetry.rs` (Aptabase HTTP API), `desktop.rs` (tray, launch at login, window behaviour, backdrop), `logger.rs` (`userData/logs/main.log`).
 - `mock/` - deterministic fake data and clients for mock mode.

@@ -2,6 +2,7 @@
 
 use crate::domain::{CreateIssueRequest, JiraConfig, JiraIssue, JiraIssueType, JiraProject, JiraUser};
 use crate::error::{AppError, AppResult, ErrorCode};
+use crate::services::http::send_read;
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use regex::Regex;
@@ -232,11 +233,10 @@ impl JiraClient {
             Some(body) => self.http.post(url).json(body),
             None => self.http.get(url),
         };
-        let response = request
-            .header("Authorization", auth)
-            .header("Accept", "application/json")
-            .send()
-            .await
+        let request = request.header("Authorization", auth).header("Accept", "application/json");
+        // A search is a POST that changes nothing.
+        let reads = body.is_none() || path.starts_with("/rest/api/3/search/");
+        let response = if reads { send_read(request).await } else { request.send().await }
             .map_err(|e| AppError::with_details(ErrorCode::JiraUnreachable, "Cannot reach Jira", e.to_string()))?;
         let status = response.status().as_u16();
         if status == 401 || status == 403 {

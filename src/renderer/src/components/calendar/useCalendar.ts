@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   addDays,
   addMonths,
@@ -46,9 +46,13 @@ export interface CalendarState {
   worklogsByDate: Map<string, CalendarEntry[]>
   /** Current selection; during a drag it previews the dragged range. */
   selected: Set<string>
+  /** The range being dragged right now, null between drags. */
+  dragged: Set<string> | null
   loading: boolean
   error: AppError | null
   goToMonth(offset: number): void
+  /** Switches to the month view of the month holding this day. */
+  showMonth(date: Date): void
   goToDay(offset: number): void
   goToWeek(offset: number): void
   /** Focus a specific day and switch to the day view. */
@@ -81,8 +85,13 @@ function isoRange(a: string, b: string): string[] {
 /**
  * Calendar data + selection behaviour: a click selects a day, click-and-drag
  * selects a range. Worklogs are fetched from every active connection and merged.
+ *
+ * With `onPick` the picked days go there and the selection stays as it was -
+ * how the calendar feeds the assistant's message.
  */
-export function useCalendar(): CalendarState {
+export function useCalendar(onPick?: (dates: string[]) => void): CalendarState {
+  const onPickRef = useRef(onPick)
+  onPickRef.current = onPick
   const config = useAppStore((s) => s.config)
   const [view, setView] = useState<CalendarView>('month')
   const [month, setMonth] = useState(() => startOfMonth(new Date()))
@@ -187,7 +196,9 @@ export function useCalendar(): CalendarState {
     if (!drag) return
     const onMouseUp = (): void => {
       setDrag(null)
-      setSelected(new Set(isoRange(drag.anchor, drag.current)))
+      const dates = isoRange(drag.anchor, drag.current)
+      if (onPickRef.current) onPickRef.current(dates)
+      else setSelected(new Set(dates))
     }
     window.addEventListener('mouseup', onMouseUp)
     return () => window.removeEventListener('mouseup', onMouseUp)
@@ -203,10 +214,7 @@ export function useCalendar(): CalendarState {
     setDrag((d) => (d && d.current !== iso ? { ...d, current: iso } : d))
   }, [])
 
-  const visibleSelection = useMemo(
-    () => (drag ? new Set(isoRange(drag.anchor, drag.current)) : selected),
-    [drag, selected]
-  )
+  const dragged = useMemo(() => (drag ? new Set(isoRange(drag.anchor, drag.current)) : null), [drag])
 
   // Moving the focused day into another month re-points the fetch window (the
   // month grid) so its worklogs are loaded.
@@ -251,10 +259,15 @@ export function useCalendar(): CalendarState {
     weekDays,
     days,
     worklogsByDate,
-    selected: visibleSelection,
+    selected: dragged ?? selected,
+    dragged,
     loading,
     error,
     goToMonth: (offset) => setMonth((m) => addMonths(m, offset)),
+    showMonth: (date) => {
+      setMonth(startOfMonth(date))
+      setView('month')
+    },
     goToDay,
     goToWeek,
     openDay,
